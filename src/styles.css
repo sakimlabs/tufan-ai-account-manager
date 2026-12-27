@@ -7634,6 +7634,7 @@ body,
   --wx-drawer-bg: #f7f7f7;
   --wx-composer-bg: #f5f5f5;
   --wx-card-bg: #ffffff;
+  --wx-panel-bg: #f7f7f7;
   --wx-input-bg: #eaeaea;
   --wx-border: #e5e5e5;
   --wx-bubble-user: #95ec69;
@@ -7668,6 +7669,7 @@ body,
   --wx-drawer-bg: #191919;
   --wx-composer-bg: #161616;
   --wx-card-bg: #242424;
+  --wx-panel-bg: #232323;
   --wx-input-bg: #2a2a2a;
   --wx-border: #2b2b2b;
   --wx-bubble-user: #2b6e3f;
@@ -8681,6 +8683,7 @@ body,
   padding: 6px 10px;
   margin: 0 0 2px;
   background: var(--wx-panel-bg, #f8fafc);
+  color: var(--wx-text, #111111);
   border-bottom: 1px solid var(--wx-border, rgba(148, 163, 184, 0.25));
   font-size: 11.5px;
 }
@@ -8744,6 +8747,11 @@ body,
   font-size: 11px;
   cursor: pointer;
   max-width: 82px;
+}
+
+:root[data-theme="dark"] .wx-batch-select option {
+  background: #232323;
+  color: #e8e8e8;
 }
 
 .wx-batch-select:disabled {
