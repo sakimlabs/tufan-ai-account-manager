@@ -827,6 +827,115 @@ async fn pick_download_directory(
   }
 }
 
+#[tauri::command]
+async fn pick_backup_save_path(
+  app: AppHandle,
+  webview: tauri::Webview,
+  default_filename: Option<String>,
+) -> Result<Option<String>, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can save a backup.".to_string());
+  }
+  #[cfg(desktop)]
+  {
+    use tauri_plugin_dialog::DialogExt;
+
+    let mut dialog = app
+      .dialog()
+      .file()
+      .set_parent(&webview.window())
+      .add_filter("Tufan backup", &["maam"])
+      .set_file_name(
+        default_filename
+          .filter(|name| !name.trim().is_empty())
+          .unwrap_or_else(|| "tufan-ai-account-manager-backup.maam".to_string()),
+      );
+    if let Ok(directory) = app.path().download_dir() {
+      dialog = dialog.set_directory(directory);
+    }
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    dialog.save_file(move |path| {
+      let _ = sender.send(path);
+    });
+    receiver
+      .await
+      .map_err(|_| "Could not open the save dialog.".to_string())?
+      .map(|path| {
+        path
+          .into_path()
+          .map_err(|err| err.to_string())?
+          .into_os_string()
+          .into_string()
+          .map_err(|_| "The chosen path contains unsupported characters.".to_string())
+      })
+      .transpose()
+  }
+  #[cfg(not(desktop))]
+  {
+    let _ = (app, default_filename);
+    Ok(None)
+  }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickedBackupFile {
+  name: String,
+  content: String,
+}
+
+#[tauri::command]
+async fn pick_backup_file(
+  app: AppHandle,
+  webview: tauri::Webview,
+) -> Result<Option<PickedBackupFile>, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can restore a backup.".to_string());
+  }
+  #[cfg(desktop)]
+  {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app
+      .dialog()
+      .file()
+      .set_parent(&webview.window())
+      .add_filter("Tufan backup", &["maam", "json"])
+      .pick_file(move |path| {
+        let _ = sender.send(path);
+      });
+    let picked = receiver
+      .await
+      .map_err(|_| "Could not open the file picker.".to_string())?;
+    let Some(path) = picked else {
+      return Ok(None);
+    };
+    let path = path.into_path().map_err(|err| err.to_string())?;
+    let name = path
+      .file_name()
+      .map(|value| value.to_string_lossy().to_string())
+      .unwrap_or_else(|| "backup.maam".to_string());
+    let content = tokio::task::spawn_blocking(move || {
+      let meta = std::fs::metadata(&path)
+        .map_err(|_| "Could not read the selected backup file.".to_string())?;
+      if meta.len() > 128 * 1024 * 1024 {
+        return Err("This backup file is too large to restore.".to_string());
+      }
+      std::fs::read_to_string(&path)
+        .map_err(|_| "Could not read the selected backup file.".to_string())
+    })
+    .await
+    .map_err(|_| "Could not read the selected backup file.".to_string())??;
+    Ok(Some(PickedBackupFile { name, content }))
+  }
+  #[cfg(not(desktop))]
+  {
+    let _ = app;
+    Ok(None)
+  }
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PickedLocalAttachment {
@@ -2540,6 +2649,7 @@ async fn export_sync_bundle(
   include_proxy: Option<bool>,
   account_keys: Option<Vec<String>>,
   include_full_config: Option<bool>,
+  save_path: Option<String>,
 ) -> Result<ExportSyncBundleResponse, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以导出同步备份".to_string());
@@ -2551,6 +2661,7 @@ async fn export_sync_bundle(
       include_proxy.unwrap_or(false),
       account_keys,
       include_full_config.unwrap_or(false),
+      save_path,
     )
     .await
 }
@@ -4643,6 +4754,8 @@ pub fn run() {
       set_user_avatar,
       reveal_downloaded_file,
       pick_download_directory,
+      pick_backup_save_path,
+      pick_backup_file,
       switch_account,
       set_modal_active,
       focus_manager_webview,

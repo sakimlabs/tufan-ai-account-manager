@@ -3527,13 +3527,33 @@ impl SessionManager {
           locked.global_shortcut_active,
         )
       };
-      match Self::apply_global_shortcut_on(app, &shortcut).await {
-        Ok(active) => (active, None),
-        Err(err) => {
-          if old_active && !old_shortcut.trim().is_empty() {
-            let _ = Self::apply_global_shortcut_on(app, &old_shortcut).await;
+      let normalize = |s: &str| {
+        s.chars()
+          .filter(|c| !c.is_whitespace())
+          .collect::<String>()
+          .to_ascii_lowercase()
+      };
+      let unchanged = normalize(&shortcut) == normalize(&old_shortcut);
+      if unchanged && (old_active || shortcut.trim().is_empty()) {
+        // Already applied at startup; re-registering our own hotkey must
+        // not fail the whole settings save. Clear any stale error.
+        (old_active, None)
+      } else {
+        match Self::apply_global_shortcut_on(app, &shortcut).await {
+          Ok(active) => (active, None),
+          Err(err) => {
+            if unchanged {
+              // Shortcut untouched but still not active (e.g. another app
+              // holds it): keep the friendly error in state, but don't
+              // block saving unrelated settings.
+              (false, Some(err))
+            } else {
+              if old_active && !old_shortcut.trim().is_empty() {
+                let _ = Self::apply_global_shortcut_on(app, &old_shortcut).await;
+              }
+              return Err(err);
+            }
           }
-          return Err(err);
         }
       }
     };

@@ -2054,6 +2054,7 @@ impl SessionManager {
     include_proxy: bool,
     account_keys: Option<Vec<String>>,
     include_full_config: bool,
+    save_path: Option<String>,
   ) -> Result<crate::sync_bundle::ExportSyncBundleResponse, String> {
     let (payload, cookie_account_count) = self
       .build_sync_bundle_payload(
@@ -2074,13 +2075,29 @@ impl SessionManager {
 
     #[cfg(desktop)]
     let (saved_path, download_id) = {
-      let base_dir = self
-        .configured_download_directory()
-        .or_else(|| app.path().download_dir().ok().filter(|p| p.is_dir()))
-        .unwrap_or_else(|| app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from(".")));
-      if let Ok(dest) = Self::write_download_file(&base_dir, &filename, |output| {
-        std::io::Write::write_all(output, bundle_json.as_bytes())
-      }) {
+      // User-chosen destination from the native save dialog wins; otherwise
+      // fall back to the configured/default Downloads folder.
+      let chosen = save_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+      let write_result = if let Some(dest) = chosen {
+        if let Some(parent) = dest.parent() {
+          let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(&dest, bundle_json.as_bytes()).map(|_| dest)
+      } else {
+        let base_dir = self
+          .configured_download_directory()
+          .or_else(|| app.path().download_dir().ok().filter(|p| p.is_dir()))
+          .unwrap_or_else(|| app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        Self::write_download_file(&base_dir, &filename, |output| {
+          std::io::Write::write_all(output, bundle_json.as_bytes())
+        })
+      };
+      if let Ok(dest) = write_result {
         let id = self.download_counter.fetch_add(1, Ordering::SeqCst);
         self
           .recent_downloads

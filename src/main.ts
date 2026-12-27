@@ -3,6 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { APP_NAME, escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
 
+// Never surface raw Rust/plugin hotkey errors (e.g. "HotKey already
+// registered: HotKey { mods: ... }") in the UI.
+function friendlyShortcutError(raw: string): string {
+  if (/hotkey|already registered/i.test(raw)) {
+    return "This shortcut is already used by another app. Choose a different one.";
+  }
+  return tBackend(raw);
+}
+
 function localizeProviderName(prov: Pick<ProviderInfo, "name"> | null | undefined): string {
   const raw = prov?.name ?? "";
   return raw ? t(raw) : "";
@@ -6070,7 +6079,7 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
                </button>`
             : ""
         }
-        <button id="settings-btn" class="wx-rail-util-btn ${state.globalShortcutError || updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? "has-warn" : ""}" title="${state.globalShortcutError ? escapeHtml(state.globalShortcutError) : t("设置与外观")}" type="button">
+        <button id="settings-btn" class="wx-rail-util-btn ${state.globalShortcutError || updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? "has-warn" : ""}" title="${state.globalShortcutError ? escapeHtml(friendlyShortcutError(state.globalShortcutError)) : t("设置与外观")}" type="button">
           ${ICON_SETTINGS}
           ${state.globalShortcutError || updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}
         </button>
@@ -6143,7 +6152,7 @@ function renderDesktopSplitRightRail(
         </button>
         ${
           !leftVisible
-            ? `<button id="settings-btn" class="wx-rail-util-btn ${_state.globalShortcutError || updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? "has-warn" : ""}" title="${_state.globalShortcutError ? escapeHtml(_state.globalShortcutError) : t("设置与外观")}" type="button">
+            ? `<button id="settings-btn" class="wx-rail-util-btn ${_state.globalShortcutError || updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? "has-warn" : ""}" title="${_state.globalShortcutError ? escapeHtml(friendlyShortcutError(_state.globalShortcutError)) : t("设置与外观")}" type="button">
                  ${ICON_SETTINGS}
                  ${_state.globalShortcutError || updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}
                </button>`
@@ -10655,6 +10664,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
           <div class="sync-section">
             <div class="sync-section-title">Restore from backup</div>
+            <div class="sync-ops-row">
+              <button id="sync-file-pick-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>Choose backup file</button>
+            </div>
             <input id="sync-file-picker" class="sync-file-input" type="file" accept=".maam,.json,application/json,text/plain" ${busyAny ? "disabled" : ""} />
             ${modal.fileImportFileName ? `<div class="modal-hint">${tHtml("已读取文件：{0}", escapeHtml(modal.fileImportFileName))}${modal.fileImportJsonDraft.length > 262144 ? ` (${(modal.fileImportJsonDraft.length / (1024 * 1024)).toFixed(1)} MB)` : ""}</div>` : ""}
             <textarea id="sync-file-import-json" class="modal-textarea compact-cookie-textarea" rows="3" placeholder="${modal.fileImportFileName && modal.fileImportJsonDraft.length > 262144 ? tHtml("已从文件载入大体积备份，直接输入口令点击「解密并导入」即可") : tHtml("或直接在此粘贴 .maam 加密备份全文")}" spellcheck="false" ${busyAny ? "disabled" : ""}>${modal.fileImportFileName && modal.fileImportJsonDraft.length > 262144 ? "" : escapeHtml(modal.fileImportJsonDraft)}</textarea>
@@ -10707,7 +10719,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const statusText = state.globalShortcutActive
       ? t("快捷键已生效")
       : state.globalShortcutError
-        ? state.globalShortcutError
+        ? friendlyShortcutError(state.globalShortcutError)
         : state.settings.globalShortcut
           ? t("未激活")
           : t("已禁用");
@@ -10755,7 +10767,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="appearance-title">Backup &amp; Restore</div>
             <div class="appearance-sub">One encrypted backup file with every account, login session, setting, group chat and note. Reinstall the app, restore the file, and your accounts come back signed in.</div>
           </div>
-          <button id="settings-backup-restore-btn" class="btn primary" type="button">Backup &amp; Restore</button>
+          <span class="sync-ops-row">
+            <button id="settings-create-backup-btn" class="btn primary" type="button">Create backup</button>
+            <button id="settings-restore-backup-btn" class="btn" type="button">Restore backup</button>
+          </span>
         </div>
       </div>
       <div class="appearance-section">
@@ -10828,7 +10843,7 @@ ${!isMobile ? `
             )
             .join("")}
         </div>
-        ${state.globalShortcutError && !modal.error ? `<div class="modal-hint error-hint">${escapeHtml(tBackend(state.globalShortcutError))}</div>` : `<div class="modal-hint">${tHtml("在任意应用中按下快捷键即可显示或隐藏主窗口；托盘菜单可完全退出。")}</div>`}
+        ${state.globalShortcutError && !modal.error ? `<div class="modal-hint error-hint">${escapeHtml(friendlyShortcutError(state.globalShortcutError))}</div>` : `<div class="modal-hint">${tHtml("在任意应用中按下快捷键即可显示或隐藏主窗口；托盘菜单可完全退出。")}</div>`}
       </div>
       ` : ""}
     `;
@@ -21804,12 +21819,46 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void openSettingsModal();
   });
 
+  document.querySelector("#settings-create-backup-btn")?.addEventListener("click", async () => {
+    await setModal({ kind: "none" });
+    await openSyncModal("file");
+    document.querySelector<HTMLInputElement>("#sync-file-export-pass")?.focus();
+  });
+
+  document.querySelector("#settings-restore-backup-btn")?.addEventListener("click", async () => {
+    await setModal({ kind: "none" });
+    await openSyncModal("file");
+    document.querySelector<HTMLButtonElement>("#sync-file-pick-btn")?.click();
+  });
+
+  document.querySelector("#sync-file-pick-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.fileImportBusy) return;
+    try {
+      const picked = await invoke<{ name: string; content: string } | null>("pick_backup_file");
+      if (modal !== cur) return;
+      if (picked) {
+        cur.fileImportFileName = picked.name;
+        cur.fileImportJsonDraft = picked.content;
+        cur.error = undefined;
+        render();
+        document.querySelector<HTMLInputElement>("#sync-file-import-pass")?.focus();
+      }
+    } catch (err) {
+      if (modal === cur) {
+        cur.error = String(err);
+        render();
+      }
+    }
+  });
+
   document.querySelectorAll<HTMLButtonElement>("[data-settings-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (modal.kind !== "settings" || modal.saving) return;
       const nextTab = btn.dataset.settingsTab as SettingsTab | undefined;
       if (!nextTab || modal.tab === nextTab) return;
       modal.tab = nextTab;
+      modal.error = undefined;
       modalInnerScrollTops[".settings-tab-body"] = 0;
       render();
       const bodyEl = document.querySelector<HTMLElement>(".settings-tab-body");
@@ -23127,16 +23176,30 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       render();
       return;
     }
+    if (cur.fileExportPassDraft.trim().length < 4) {
+      cur.error = "Set a backup passphrase of at least 4 characters first.";
+      render();
+      document.querySelector<HTMLInputElement>("#sync-file-export-pass")?.focus();
+      return;
+    }
     cur.fileExportBusy = true;
     cur.error = undefined;
     cur.copyHint = undefined;
     render();
     try {
+      let savePath: string | null = null;
+      if (!isMobilePlatform(state.platform)) {
+        savePath = await invoke<string | null>("pick_backup_save_path", {
+          defaultFilename: `tufan-ai-account-manager-backup-${Math.floor(Date.now() / 1000)}.maam`,
+        });
+        if (!savePath) return; // user cancelled the save dialog
+      }
       const res = await invoke<ExportSyncBundleResponse>("export_sync_bundle", {
         passphrase: cur.fileExportPassDraft,
         includeProxy: cur.includeProxy,
         accountKeys: cur.selectedAccountKeys,
         includeFullConfig: cur.includeFullConfig,
+        savePath,
       });
       if (modal === cur) {
         cur.fileExportResult = res;

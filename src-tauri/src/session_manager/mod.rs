@@ -2626,27 +2626,75 @@ impl SessionManager {
 
   #[cfg(desktop)]
   async fn apply_global_shortcut_on(app: &AppHandle, shortcut: &str) -> Result<bool, String> {
+    // Serialize applies (startup task vs. settings save) and remember what we
+    // already hold: re-registering our own hotkey must be a no-op success,
+    // not an "already registered" failure.
+    static APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static CURRENT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    fn normalize(s: &str) -> String {
+      s.chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase()
+    }
     let trimmed = shortcut.trim().to_string();
     let app_handle = app.clone();
     tokio::task::spawn_blocking(move || {
       use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+      let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+      let normalized = normalize(&trimmed);
+      {
+        let current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+        if !normalized.is_empty() && current.as_deref() == Some(normalized.as_str()) {
+          return Ok(true);
+        }
+      }
       let gs = app_handle.global_shortcut();
       let _ = gs.unregister_all();
       Self::register_desktop_stop_shortcut(&app_handle);
       if trimmed.is_empty() {
+        *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return Ok(false);
       }
-      gs.on_shortcut(trimmed.as_str(), move |app_cb, _hotkey, event| {
+      match gs.on_shortcut(trimmed.as_str(), move |app_cb, _hotkey, event| {
         if event.state == ShortcutState::Pressed {
           Self::toggle_main_window(app_cb);
         }
-      })
-      .map_err(|e| format!("快捷键格式无效或已被其他应用占用: {e}"))?;
-      Ok(true)
+      }) {
+        Ok(()) => {
+          *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(normalized);
+          Ok(true)
+        }
+        Err(e) => {
+          let msg = e.to_string();
+          // "Already registered" from the plugin means this app instance
+          // already holds the hotkey (e.g. unregister_all did not take
+          // effect, or a concurrent apply won the race) and the toggle
+          // handler is installed — that is success, unless it collides
+          // with the reserved emergency-stop shortcut.
+          if msg.contains("already registered")
+            && normalized != normalize("CommandOrControl+Shift+Escape")
+          {
+            *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(normalized);
+            return Ok(true);
+          }
+          *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+          if msg.contains("already") || msg.contains("registered") {
+            Err(
+              "This shortcut is already used by another app. Choose a different one."
+                .to_string(),
+            )
+          } else {
+            Err(
+              "This shortcut is not valid. Use a combination like Ctrl+Shift+M.".to_string(),
+            )
+          }
+        }
+      }
     })
     .await
-    .map_err(|e| format!("应用全局快捷键中断: {e}"))?
+    .map_err(|_| "Could not apply the global shortcut. Please try again.".to_string())?
   }
 
   pub(crate) fn snapshot_from_locked(locked: &InnerState) -> ManagerSnapshot {
