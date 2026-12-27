@@ -6227,8 +6227,6 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         ${renderAppLogoSvg("glass-topbar-brand-img")}
         <span class="glass-topbar-title">${escapeHtml(APP_NAME)}</span>
         <div class="lg-topbar-nav-chips">
-          <button class="lg-topbar-chip ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" type="button">${tHtml("通讯录")}</button>
-          <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" type="button">${tHtml("笔记本")}</button>
           ${extTabsHtml}
           ${splitModeControlHtml}
         </div>
@@ -6705,7 +6703,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview">${escapeHtml(rawPreview)}</span>
-              <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
+                <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
             </div>
           </div>
         </div>
@@ -6821,6 +6819,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${presence.state === "limited" || pageErrInfo.isProxyError ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
               <span class="wx-chat-sub-ops">
+                <button class="edit-account-btn wx-chat-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
                 <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
                 <button class="wx-chat-del-btn ${presence.state === "offline" ? "always-show" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除该账号")}" type="button">${ICON_TRASH}</button>
               </span>
@@ -6888,7 +6887,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview">${escapeHtml(preview)}</span>
-              <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
+                <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
             </div>
           </div>
         </div>
@@ -7041,7 +7040,7 @@ function renderDesktopContactsTab(
                   <button class="reorder-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-move-uuid="${escapeHtml(acc.uuid)}" data-move-dir="down" title="${tHtml("下移")}" aria-label="${tHtml("下移")}" type="button" ${aIdx === totalLen - 1 ? "disabled" : ""}>▼</button>
                 </div>
               ` : ""}
-              <button class="wx-row-op-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}</button>
+              <button class="wx-row-op-btn edit-account-btn wx-contact-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
               <button class="wx-row-op-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除")}" type="button">${ICON_TRASH}</button>
             </div>
           </div>
@@ -13325,7 +13324,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${hasNeedsAuth ? "warn" : ""}">${escapeHtml(preview)}</span>
-              <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
+                <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
             </div>
           </div>
           ${canDragMobChatRow(pinned) ? `<button class="mob-drag-handle" data-mob-chat-drag-id="${escapeHtml(id)}" data-mob-chat-pinned="${pinned ? "1" : "0"}" title="${tHtml("长按拖动排序")}" aria-label="${tHtml("长按拖动排序")}" type="button">${ICON_GRIP_SIX}</button>` : ""}
@@ -13419,6 +13418,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
               <span class="wx-chat-sub-ops">
+                <button class="edit-account-btn wx-chat-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
                 <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
                 ${
                   presence.state === "offline"
@@ -13492,7 +13492,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview">${escapeHtml(preview)}</span>
-              <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
+                <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
             </div>
           </div>
           ${canDragMobChatRow(pinned) ? `<button class="mob-drag-handle" data-mob-chat-drag-id="${escapeHtml(id)}" data-mob-chat-pinned="${pinned ? "1" : "0"}" title="${tHtml("长按拖动排序")}" aria-label="${tHtml("长按拖动排序")}" type="button">${ICON_GRIP_SIX}</button>` : ""}

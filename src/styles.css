@@ -1268,6 +1268,9 @@ body,
 }
 .edit-account-btn:hover { color: var(--text-main, inherit); }
 .edit-account-btn svg { width: 13px; height: 13px; }
+.wx-chat-edit-btn { height: 20px; padding: 0 7px; font-size: 11px; flex-shrink: 0; opacity: 1 !important; }
+.wx-contact-edit-btn { opacity: 1 !important; width: auto !important; }
+.row-ops > .edit-account-btn { opacity: 1 !important; }
 .row-ops {
   display: flex;
   align-items: center;
