@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Tufan AI Account Manager Browser Companion"
+  },
+  "extDesc": {
+    "message": "Connect to local Tufan AI Account Manager Desktop so Muse, ChatGPT, Gemini and Claude accounts can safely read pages and automate Chrome."
+  },
+  "actionTitle": {
+    "message": "Open Tufan AI Account Manager Side Panel"
+  }
+}

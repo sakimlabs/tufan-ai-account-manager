@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tufan AI Account Manager Browser Companion</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span id="status-pill" class="status-pill is-disconnected">Disconnected</span>
+          <span id="engine-badge" class="engine-badge hidden">CDP</span>
+          <span id="version-badge" class="version-badge"></span>
+        </div>
+        <div class="topbar-right">
+          <button id="refresh-btn" class="icon-btn" type="button" title="Refresh accounts">↻</button>
+          <button id="settings-toggle-btn" class="icon-btn" type="button" title="Connection settings">⚙</button>
+        </div>
+      </header>
+
+      <div id="update-banner" class="update-banner hidden"></div>
+
+      <section id="settings-drawer" class="settings-drawer hidden">
+        <div class="drawer-row">
+          <label for="cfg-port" id="lbl-port">Local port</label>
+          <input id="cfg-port" type="number" min="1024" max="65535" value="17865" />
+        </div>
+        <div class="drawer-row">
+          <label for="cfg-token" id="lbl-token">Pair token</label>
+          <input id="cfg-token" type="password" placeholder="Paste token from app settings" autocomplete="off" />
+        </div>
+        <div class="drawer-actions">
+          <button id="cfg-save-btn" class="btn primary" type="button">Save and reconnect</button>
+        </div>
+        <div id="cfg-hint" class="drawer-hint">Enable Chrome Companion in the desktop app Settings and copy the pair token.</div>
+      </section>
+
+      <section class="controls">
+        <div class="control-row">
+          <select id="account-select" class="account-select">
+            <option value="">Connect to the desktop app first...</option>
+          </select>
+        </div>
+        <div class="control-row mode-row">
+          <div class="mode-tabs" role="tablist">
+            <button id="mode-chat-btn" class="mode-tab active" type="button">Page Q&A</button>
+            <button id="mode-agent-btn" class="mode-tab" type="button">Auto control</button>
+          </div>
+          <div class="toggles">
+            <label class="toggle-chip" id="wrap-include-page">
+              <input id="opt-include-page" type="checkbox" checked />
+              <span id="lbl-include-page">Include page</span>
+            </label>
+            <label class="toggle-chip" id="wrap-include-shot" title="Only applies to accounts that support image input">
+              <input id="opt-include-shot" type="checkbox" />
+              <span id="lbl-include-shot">Screenshot</span>
+            </label>
+            <button id="clip-note-btn" class="icon-btn clip-note-btn" type="button" title="Save page content to notebook">Clip</button>
+          </div>
+        </div>
+        <div id="clip-drawer" class="clip-drawer hidden">
+          <input id="clip-title-input" class="clip-input" type="text" placeholder="Note title (leave empty to use page title)" />
+          <div class="clip-row">
+            <select id="clip-mode-select" class="clip-select">
+              <option value="create">New note</option>
+              <option value="append">Append to existing note</option>
+            </select>
+            <select id="clip-scope-select" class="clip-select">
+              <option value="auto">Smart (selection if any)</option>
+              <option value="page">Full visible page text</option>
+            </select>
+          </div>
+          <select id="clip-target-note-select" class="clip-select hidden"></select>
+          <div class="clip-actions">
+            <span id="clip-status" class="clip-status"></span>
+            <button id="clip-close-btn" class="btn ghost mini" type="button">Close</button>
+            <button id="clip-save-btn" class="btn primary mini" type="button">Save to notebook</button>
+          </div>
+        </div>
+      </section>
+
+      <main id="feed" class="feed">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-title" id="empty-title">Control this browser with any AI account in the app</div>
+          <div class="empty-desc" id="empty-desc">Supports Muse, Hark, Cue, ChatGPT Dot, Xiaodou and custom API/CLI accounts, each with its own isolated session.</div>
+        </div>
+      </main>
+
+      <div id="action-banner" class="action-banner hidden"></div>
+
+      <footer class="composer">
+        <textarea
+          id="prompt-input"
+          class="prompt-input"
+          rows="2"
+          placeholder="Ask about this page or describe a task (Enter to send, Shift+Enter for a new line)"
+        ></textarea>
+        <div class="composer-actions">
+          <button id="clear-btn" class="btn ghost" type="button">Clear</button>
+          <button id="takeover-btn" class="btn warn hidden" type="button">Take over</button>
+          <button id="stop-btn" class="btn danger hidden" type="button">Stop</button>
+          <button id="send-btn" class="btn primary" type="button">Send</button>
+        </div>
+      </footer>
+    </div>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

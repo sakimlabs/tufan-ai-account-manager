@@ -1,0 +1,26 @@
+Tufan AI Account Manager
+Copyright (c) 2026 the Tufan AI Account Manager contributors
+
+This product is a modified derivative of the multi-agent-account-manager
+project by ldjx7 (https://github.com/ldjx7/multi-agent-account-manager),
+licensed under the Apache License, Version 2.0. The original copyright
+notices and the full license text are retained in the LICENSE file and in
+the source files where they appeared.
+
+Summary of changes in this derivative (2026-12-27):
+- Rebranded as Tufan AI Account Manager; upstream branding, community links,
+  sponsor/announcement/giveaway surfaces and Special Thanks removed.
+- User interface is English-only (default and only UI language).
+- Proxy pool / node / per-account proxy features removed; accounts always
+  connect directly and no sing-box sidecar is bundled.
+- Creative Studio entry points removed.
+- The app's own official cloud account (sign in / sign up) removed; AI
+  platform account login, local encrypted .maam backup, WebDAV sync and
+  self-hosted sync (user-provided server) are kept.
+- iOS support dropped. Linux build (deb + AppImage) added to CI alongside
+  Windows, macOS and Android.
+- Update checks disabled until the new project repository is configured,
+  so builds never update from the upstream project.
+- Supported AI platforms limited to Muse, ChatGPT, Gemini and Claude
+  (in that order); other upstream providers and custom site/API/CLI
+  entry points removed from the user interface.
