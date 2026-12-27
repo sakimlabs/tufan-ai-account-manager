@@ -404,14 +404,15 @@ jobs:
 
           base_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}"
           pub_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          prev_tag=$(git tag --sort=-creatordate | grep -vxF "$tag" | head -n 1 || true)
-          notes=""
-          if [ -n "$prev_tag" ]; then
-            notes=$(git log "${prev_tag}..HEAD" --pretty=format:"- %s" 2>/dev/null || true)
+          if [ -f RELEASE_NOTES.md ]; then
+            whats_new=$(cat RELEASE_NOTES.md)
+          else
+            whats_new="- Bug fixes and improvements."
           fi
-          if [ -z "$notes" ]; then
-            notes=$(git log -n 10 --pretty=format:"- %s" 2>/dev/null || echo "Release ${tag}")
-          fi
+          notes="Tufan AI Account Manager ${tag}
+
+          What's new:
+          ${whats_new}"
 
           jq -n \
             --arg version "$version" \
@@ -470,7 +471,16 @@ jobs:
             (cd "$pub_dir" && sha256sum tufan-ai-account-manager-* latest.json)
           } > "$pub_dir/SHA256SUMS.txt"
           {
-            printf '%s\n' "$notes"
+            echo "## Tufan AI Account Manager ${tag}"
+            echo ""
+            echo "### What's new"
+            printf '%s\n' "$whats_new"
+            echo ""
+            echo "### Downloads"
+            echo "- **Windows**: \`tufan-ai-account-manager-${version}-windows-x64-setup.exe\`"
+            echo "- **Linux**: \`.AppImage\` or \`.deb\`"
+            echo "- **macOS**: \`.dmg\` (universal)"
+            echo "- **Android**: signed \`.apk\`"
             echo ""
             echo "## Build provenance"
             echo "- **Source commit**: \`${GITHUB_SHA}\`"
