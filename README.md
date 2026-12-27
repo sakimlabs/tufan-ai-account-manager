@@ -4,7 +4,7 @@
 
 # Tufan AI Account Manager
 
-Manage multiple AI accounts — **Muse, ChatGPT, Gemini and Claude** — in
+Manage multiple AI accounts — **Muse, ChatGPT, Gemini, Claude and DeepSeek** — in
 isolated sessions, with group chats, MCP support, and encrypted account
 backup. Published by Md. Sakim (sakimlabs).
 
@@ -15,7 +15,7 @@ Current version: **1.1.2**.
 ## Features
 
 - Add and switch between multiple accounts per platform (Muse, ChatGPT,
-  Gemini, Claude), each with its own isolated login session.
+  Gemini, Claude, DeepSeek), each with its own isolated login session.
 - Group chats across accounts, notes, prompt templates and translation.
 - **Backup & Restore**: one encrypted `.maam` file (AES-256-GCM) with all
   accounts, login sessions, settings, group chats and notes — delete and

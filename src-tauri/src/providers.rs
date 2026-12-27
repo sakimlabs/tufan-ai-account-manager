@@ -35,6 +35,10 @@ impl ProviderId {
     Self("claude".to_string())
   }
 
+  pub fn deepseek() -> Self {
+    Self("deepseek".to_string())
+  }
+
   pub fn api() -> Self {
     Self("api".to_string())
   }
@@ -75,6 +79,10 @@ impl ProviderId {
     self.0 == "claude"
   }
 
+  pub fn is_deepseek(&self) -> bool {
+    self.0 == "deepseek"
+  }
+
   pub fn is_api(&self) -> bool {
     self.0 == "api"
   }
@@ -91,7 +99,7 @@ impl ProviderId {
   pub fn is_builtin(&self) -> bool {
     matches!(
       self.as_str(),
-      "muse" | "dot" | "gemini" | "claude" | "hark" | "cue" | "xiaodou" | "instinct" | "grok"
+      "muse" | "dot" | "gemini" | "claude" | "deepseek" | "hark" | "cue" | "xiaodou" | "instinct" | "grok"
     )
   }
 
@@ -290,6 +298,20 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         "idmsa.apple.com",
       ],
     ),
+    // DeepSeek likewise runs as an isolated web session (login in the
+    // embedded window or cookie import); no native protocol/quota sync.
+    builtin_web_provider(
+      "deepseek",
+      "DeepSeek",
+      "https://chat.deepseek.com/",
+      &[
+        "chat.deepseek.com",
+        "deepseek.com",
+        "accounts.google.com",
+        "appleid.apple.com",
+        "idmsa.apple.com",
+      ],
+    ),
   ]
 }
 
@@ -365,7 +387,7 @@ pub fn resolve_provider(id: &ProviderId) -> Option<ProviderSpec> {
 }
 
 pub fn all_provider_infos() -> Vec<ProviderInfo> {
-  // Owner decision (2026-12-27): only Muse, ChatGPT, Gemini and Claude
+  // Owner decision (2026-12-27): only Muse, ChatGPT, Gemini, Claude and DeepSeek
   // sections exist, in this order. Custom-site providers are no longer
   // offered; the registry above only resolves legacy data.
   builtin_provider_specs()

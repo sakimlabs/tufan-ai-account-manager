@@ -2299,13 +2299,14 @@ const directAttachedFiles: Record<string, DirectDraftAttachment[]> = {};
 
 type ProviderLogoSpec = { src: string; fullBleed: boolean; monoDark?: boolean };
 
-// Only Muse, ChatGPT, Gemini and Claude sections exist (owner decision,
-// 2026-12-27). All four have bundled brand icons in public/logos/.
+// Only Muse, ChatGPT, Gemini, Claude and DeepSeek sections exist (owner
+// decision, 2026-12-27). All five have bundled official brand icons.
 const PROVIDER_LOGOS: Record<string, ProviderLogoSpec> = {
   muse: { src: "/logos/muse.png", fullBleed: true },
   dot: { src: "/logos/chatgpt.svg", fullBleed: true },
   gemini: { src: "/logos/gemini.svg", fullBleed: true },
   claude: { src: "/logos/claude.svg", fullBleed: true },
+  deepseek: { src: "/logos/deepseek.svg", fullBleed: true },
 };
 
 const UNSUPPORTED_BUILTIN_PROVIDER_IDS = new Set(["grok", "instinct"]);
@@ -6282,8 +6283,8 @@ type ChatFilterPill = {
 };
 
 function buildDefaultChatPlatformFilterPills(state: ManagerSnapshot): ChatFilterPill[] {
-  // Filter contains exactly Muse, ChatGPT, Claude, Gemini (plus All).
-  const FILTER_PROVIDER_ORDER = ["muse", "dot", "claude", "gemini"];
+  // Filter contains exactly Muse, ChatGPT, Claude, Gemini, DeepSeek (+ All).
+  const FILTER_PROVIDER_ORDER = ["muse", "dot", "claude", "gemini", "deepseek"];
   const pills: ChatFilterPill[] = [
     { id: "all", label: t("全部"), count: 0, hasUnread: false, hasAlert: false },
   ];
@@ -8023,6 +8024,7 @@ function getBrainProviderShortLabel(providerId: ProviderId, state?: ManagerSnaps
   if (providerId === "xiaodou") return t("小豆");
   if (providerId === "dot") return "ChatGPT";
   if (providerId === "claude") return "Claude";
+  if (providerId === "deepseek") return "DeepSeek";
   if (providerId === "gemini") return "Gemini";
   const prov = state?.providers.find((p) => p.id === providerId);
   return prov ? localizeProviderShortName(prov) : providerId;
@@ -8659,6 +8661,7 @@ function resolveAccountAvatarUrl(
   }
   if (acc?.providerId === "dot") return "/logos/chatgpt.svg";
   if (acc?.providerId === "claude") return "/logos/claude.svg";
+  if (acc?.providerId === "deepseek") return "/logos/deepseek.svg";
   if (acc?.providerId === "gemini") return "/logos/gemini.svg";
   return undefined;
 }
