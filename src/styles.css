@@ -1252,6 +1252,22 @@ body,
   background: var(--danger);
 }
 
+.edit-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(128,128,128,.35));
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 1;
+}
+.edit-account-btn:hover { color: var(--text-main, inherit); }
+.edit-account-btn svg { width: 13px; height: 13px; }
 .row-ops {
   display: flex;
   align-items: center;
