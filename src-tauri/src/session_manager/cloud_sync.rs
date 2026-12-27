@@ -2979,6 +2979,9 @@ impl SessionManager {
   }
 
   pub(crate) async fn run_cloud_auto_pull(self: &Arc<Self>, app: &AppHandle, is_startup: bool) -> bool {
+    // Cloud sync removed: never auto-pull (backup is file-based only).
+    let _ = (app, is_startup);
+    return false;
     let cfg = {
       let locked = self.inner.lock().await;
       if !locked.conflicts.is_empty() {
@@ -3105,6 +3108,9 @@ impl SessionManager {
     app: &AppHandle,
     trigger: CloudAutoPushTrigger,
   ) -> CloudAutoPushOutcome {
+    // Cloud sync removed: never auto-push.
+    let _ = (app, trigger);
+    return CloudAutoPushOutcome::Skipped;
     let cur_ver = self.store_mutation_version.load(Ordering::SeqCst);
     let pushed_ver = self.last_pushed_mutation_version.load(Ordering::SeqCst);
     if trigger != CloudAutoPushTrigger::Immediate && (cur_ver == 0 || cur_ver == pushed_ver) {

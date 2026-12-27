@@ -2521,7 +2521,7 @@ const ICON_MULTI_SELECT = `<svg width="14" height="14" viewBox="0 0 24 24" fill=
 
 const ICON_PIN = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/><line x1="12" x2="12" y1="7" y2="13"/><line x1="15" x2="9" y1="10" y2="10"/></svg>`;
 const ICON_SYNC = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-const ICON_QR_SCAN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" x2="17" y1="12" y2="12"/></svg>`;
+export const ICON_QR_SCAN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" x2="17" y1="12" y2="12"/></svg>`;
 const ICON_COPY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const ICON_QUOTE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6a4 4 0 0 1-4 4Z"/><path d="M20 17h-4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6a4 4 0 0 1-4 4Z"/></svg>`;
 const ICON_SEARCH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
@@ -5892,57 +5892,14 @@ function loadSavedIncludeFullConfig(fallback: boolean): boolean {
   return fallback;
 }
 
-function getCloudSyncIndicator(state: ManagerSnapshot): {
+function getCloudSyncIndicator(_state: ManagerSnapshot): {
   dotClass: "online" | "connecting" | "idle";
   badgeClass: "online" | "connecting" | "offline";
   badgeText: string;
   subtitle: string;
   tooltip: string;
 } | null {
-  const w = state.settings.webdav;
-  if (!w) return null;
-  if (w.provider === "self_hosted" && w.authToken) {
-    const st = state.selfHostedSyncStatus;
-    const connected = Boolean(st?.connected);
-    const connecting = Boolean(st?.connecting);
-    const badgeText = connected
-      ? t("已实时连接")
-      : connecting
-        ? t("连接中...")
-        : t("未实时连接");
-    let host = w.url || "";
-    try {
-      host = new URL(w.url).host || host;
-    } catch {
-    }
-    const userLabel = w.username || "-";
-    return {
-      dotClass: connected ? "online" : connecting ? "connecting" : "idle",
-      badgeClass: connected ? "online" : connecting ? "connecting" : "offline",
-      badgeText,
-      subtitle: host ? `${userLabel} · ${host}` : userLabel,
-      tooltip: t(
-        "自建实时同步 · {0} ({1}) · {2}",
-        userLabel,
-        host || "-",
-        badgeText
-      ),
-    };
-  }
-  if (w.provider === "webdav" && w.autoSyncEnabled) {
-    let host = w.url || "";
-    try {
-      host = new URL(w.url).host || host;
-    } catch {
-    }
-    return {
-      dotClass: "online",
-      badgeClass: "online",
-      badgeText: t("WebDAV 已启用"),
-      subtitle: host || t("WebDAV 自动同步"),
-      tooltip: t("WebDAV 自动同步 · {0}", host || "-"),
-    };
-  }
+  // Cloud sync removed; backup is file-based only.
   return null;
 }
 
@@ -6242,7 +6199,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
           <button class="glass-seg-btn icon-pill ${themeMode === "dark" ? "active" : ""}" data-appearance-theme="dark" title="${tHtml("夜晚")}" type="button">${ICON_THEME_DARK}</button>
           <button class="glass-seg-btn icon-pill ${themeMode === "system" ? "active" : ""}" data-appearance-theme="system" title="${tHtml("跟随系统")}" type="button">${ICON_THEME_SYSTEM}</button>
         </div>
-        <button id="sync-btn" class="glass-icon-pill ${syncInd?.dotClass === "online" ? "active" : ""}" title="${escapeHtml(syncInd ? syncInd.tooltip : t("多端加密同步"))}" type="button">${ICON_SYNC}</button>
+        <button id="sync-btn" class="glass-icon-pill ${syncInd?.dotClass === "online" ? "active" : ""}" title="Backup &amp; Restore" type="button">${ICON_SYNC}</button>
         ${updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired ? `<button id="check-update-btn" class="lg-topbar-chip active" title="${tHtml("发现新版本")}" type="button">${tHtml("更新")}</button>` : ""}
         ${winControls}
       </div>
@@ -9683,7 +9640,7 @@ function renderSyncE2eeWarnHtml(): string {
   return `<div class="sync-e2ee-warn-box">${tHtml("重要提示：端到端加密口令非常重要，仅在本机用于加解密，服务端不会保存且无法找回，请务必自行妥善牢记！")}</div>`;
 }
 
-function renderSyncResetE2eeHtml(
+export function renderSyncResetE2eeHtml(
   cur: Extract<ModalMode, { kind: "sync" }>,
   busyAny: boolean
 ): string {
@@ -10203,8 +10160,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         modal.fileExportBusy ||
         modal.fileImportBusy
     );
-    const shareInfo = modal.lanShareInfo;
-    const isRelayActive = shareInfo?.mode === "relay";
     const exportRes = modal.fileExportResult;
     const summary = modal.importSummary;
     const selectedKeySet = new Set(modal.selectedAccountKeys.map((k) => k.toLowerCase()));
@@ -10271,375 +10226,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
         `
         : "";
-    const tabBody =
-      modal.tab === "lan"
-        ? `
-          <div class="sync-section">
-            <div class="sync-section-title">${tHtml("作为发送端（生成临时加密共享）")}</div>
-            <label class="sync-relay-toggle">
-              <input id="sync-relay-toggle" type="checkbox" ${modal.relayEnabled ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("启用官网 / Cloudflare 加密中转通道（默认关闭，跨网或开代理时可选）")}</span>
-            </label>
-            ${
-              modal.relayEnabled
-                ? `
-              <div class="sync-privacy-note">${tHtml("不收集任何用户数据：每次同步均在本地随机生成一次性 256-bit 密钥进行 AES-256-GCM 端到端加密，密钥仅包含在二维码/同步串中，绝不上传服务端；服务端仅临时暂存纯密文，无法解密，3 分钟或拉取完成后立即销毁。")}</div>
-              <div class="sync-inline-row">
-                <input id="sync-relay-url" class="modal-input" maxlength="260" placeholder="${tHtml("官网或自建 Cloudflare Worker 地址（https://...）")}" value="${escapeHtml(modal.relayUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-                <button id="sync-lan-start-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.lanShareBusy ? t("上传密文中...") : isRelayActive ? t("重新生成") : t("生成随机加密中转码")}</button>
-              </div>
-            `
-                : `
-              <div class="modal-hint">${tHtml("默认仅通过本地局域网点对点直连（3 分钟或最多 3 次拉取后自动关闭）。")}</div>
-              <div class="sync-inline-row">
-                <input id="sync-lan-share-pass" class="modal-input" maxlength="64" placeholder="${tHtml("同步口令（留空自动生成 6 位数字 PIN）")}" value="${escapeHtml(modal.lanSharePassDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-                <button id="sync-lan-start-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.lanShareBusy ? t("开启中...") : shareInfo && !isRelayActive ? t("重新开启") : t("开启共享")}</button>
-              </div>
-            `
-            }
-            ${
-              shareInfo
-                ? `
-              <div class="sync-qr-wrap">
-                <div class="sync-qr-box">${shareInfo.qrSvg}</div>
-                <div class="sync-meta-grid">
-                  <span class="sync-meta-label">${isRelayActive ? t("中转通道") : t("局域网地址")}</span>
-                  <span class="sync-meta-val">${escapeHtml(shareInfo.address)}</span>
-                  <span class="sync-meta-label">${isRelayActive ? t("端到端加密") : t("同步口令")}</span>
-                  <span class="sync-meta-val">${escapeHtml(shareInfo.passphrase)}</span>
-                  <span class="sync-meta-label">${tHtml("打包内容")}</span>
-                  <span>${tHtml("{0} 个账号（含 {1} 个登录态）", shareInfo.accountCount, shareInfo.cookieAccountCount)}</span>
-                  <span class="sync-meta-label">${isRelayActive ? t("销毁策略") : t("有效期")}</span>
-                  <span>${tHtml("约 3 分钟 / 最多 {0} 次拉取{1}", shareInfo.maxDownloads, isRelayActive ? t("后自动销毁") : "")}</span>
-                </div>
-                <div class="sync-ops-row">
-                  <button id="sync-lan-copy-uri-btn" class="mini-btn" type="button">${tHtml("复制同步串")}</button>
-                  <button id="sync-lan-stop-btn" class="mini-btn danger-btn" type="button">${isRelayActive ? t("立即销毁并停止") : t("停止共享")}</button>
-                </div>
-              </div>
-            `
-                : ""
-            }
-          </div>
-          <div class="sync-section">
-            <div class="sync-section-title">${tHtml("作为接收端（扫码或输入同步串拉取）")}</div>
-            ${
-              isMobilePlatform(state.platform)
-                ? `<button id="sync-lan-scan-btn" class="btn primary sync-scan-btn" type="button" ${busyAny ? "disabled" : ""}>${ICON_QR_SCAN}<span>${modal.lanScanBusy ? t("正在识别并同步...") : t("扫码直接同步")}</span></button>`
-                : ""
-            }
-            <input id="sync-lan-pull-addr" class="modal-input" maxlength="512" placeholder="${tHtml("输入局域网地址或粘贴 maam-sync:// 同步串（支持局域网与中转码）")}" value="${escapeHtml(modal.lanPullAddrDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-            <div class="sync-inline-row">
-              <input id="sync-lan-pull-pass" class="modal-input" maxlength="128" placeholder="${tHtml("口令或二维码自动填入的端到端密钥片段")}" value="${escapeHtml(modal.lanPullPassDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-              <button id="sync-lan-pull-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.lanPullBusy ? t("拉取中...") : t("拉取并合并")}</button>
-            </div>
-          </div>
-        `
-        : modal.tab === "webdav"
-          ? (() => {
-              const syncModal = modal;
-              const qrDetailsHtml = (summaryText: string, showGen: boolean) => `
-          <details class="sync-section sync-collapse-box" ${syncModal.cloudConfigQr ? "open" : ""}>
-            <summary class="sync-collapse-summary">${summaryText}</summary>
-            <div class="sync-collapse-body">
-              <div class="modal-hint">${tHtml("配置码包含当前服务地址、账号凭据与端到端加密口令，仅限本人设备间绑定。")}</div>
-              <div class="sync-ops-row">
-                ${showGen ? `<button id="sync-cloud-cfg-gen-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${syncModal.cloudConfigQrBusy ? t("生成中...") : t("生成配置二维码")}</button>` : ""}
-                ${
-                  isMobilePlatform(state.platform)
-                    ? `<button id="sync-cloud-cfg-scan-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${syncModal.cloudConfigImportBusy ? t("识别中...") : t("扫码导入云配置")}</button>`
-                    : ""
-                }
-              </div>
-              ${
-                syncModal.cloudConfigQr
-                  ? `
-                <div class="sync-qr-wrap">
-                  <div class="sync-qr-box">${syncModal.cloudConfigQr.qrSvg}</div>
-                  <div class="sync-ops-row">
-                    <button id="sync-cloud-cfg-copy-btn" class="mini-btn" type="button">${tHtml("复制配置串")}</button>
-                  </div>
-                </div>
-              `
-                  : ""
-              }
-              <div class="sync-inline-row">
-                <input id="sync-cloud-cfg-input" class="modal-input" maxlength="8192" placeholder="${tHtml("粘贴另一台设备生成的 maam-cloud-cfg://... 配置串")}" value="${escapeHtml(syncModal.cloudConfigImportDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-                <button id="sync-cloud-cfg-import-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${syncModal.cloudConfigImportBusy ? t("导入中...") : t("导入并拉取同步")}</button>
-              </div>
-            </div>
-          </details>
-        `;
-              const hasOfficial = false; // Official cloud sync removed in the rebrand.
-              const officialAcct = hasOfficial ? state.cloudAccount : null;
-              const providerTabsHtml = hasOfficial
-                ? `
-            <div class="cloud-provider-tabs">
-              <button class="cloud-provider-tab ${syncModal.cloudMode === "webdav" ? "active" : ""}" data-cloud-mode="webdav" type="button" ${busyAny ? "disabled" : ""}>WebDAV</button>
-              <button class="cloud-provider-tab ${syncModal.cloudMode === "self_hosted" ? "active" : ""}" data-cloud-mode="self_hosted" type="button" ${busyAny ? "disabled" : ""}>${tHtml("自建同步服务")}</button>
-            </div>
-        `
-                : `
-            <div class="cloud-provider-tabs">
-              <button class="cloud-provider-tab ${syncModal.cloudMode === "self_hosted" ? "active" : ""}" data-cloud-mode="self_hosted" type="button" ${busyAny ? "disabled" : ""}>${tHtml("自建同步服务")}</button>
-              <button class="cloud-provider-tab ${syncModal.cloudMode === "webdav" ? "active" : ""}" data-cloud-mode="webdav" type="button" ${busyAny ? "disabled" : ""}>WebDAV</button>
-            </div>
-        `;
-              if (syncModal.cloudMode === "official" && officialAcct) {
-                const shStatus = state.selfHostedSyncStatus;
-                const linkedToOfficial =
-                  state.settings.webdav?.provider === "self_hosted" &&
-                  Boolean(state.settings.webdav?.authToken);
-                const syncActive = Boolean(state.settings.webdav?.autoSyncEnabled);
-                const badgeClass = !syncActive
-                  ? "offline"
-                  : shStatus?.connected
-                    ? "online"
-                    : shStatus?.connecting
-                      ? "connecting"
-                      : "offline";
-                const badgeLabel = !syncActive
-                  ? t("未开启")
-                  : shStatus?.connected
-                    ? t("已实时连接")
-                    : shStatus?.connecting
-                      ? t("连接中...")
-                      : t("未实时连接");
-                const seqVal =
-                  shStatus?.latestSeq ?? state.settings.webdav?.syncEventsCursor ?? 0;
-                const hasPassphrase =
-                  (modal.webdavSyncPassDraft.trim().length >= 4) ||
-                  ((state.settings.webdav?.syncPassphrase ?? "").trim().length >= 4);
-                return `
-          <div class="sync-section">
-            ${providerTabsHtml}
-            <div class="self-hosted-status-card" data-sync-status-card="official">
-              <div class="self-hosted-status-head">
-                <div>
-                  <div class="self-hosted-account-label">${tHtml("官方账号：{0}", escapeHtml(officialAcct.username))}</div>
-                  <div class="self-hosted-server-url">${tHtml("官方端到端加密实时同步 · 本地加密上传，服务端仅存密文")}</div>
-                </div>
-                <span class="self-hosted-badge ${badgeClass}" data-sync-badge>${escapeHtml(badgeLabel)}${syncActive ? ` · seq #${seqVal}` : ""}</span>
-              </div>
-              <div class="modal-hint" data-sync-err ${shStatus?.lastError ? "" : 'style="display:none"'}>${shStatus?.lastError ? escapeHtml(tBackend(shStatus.lastError)) : ""}</div>
-              <div class="modal-hint" data-sync-last ${state.settings.webdav?.lastSyncStatus ? "" : 'style="display:none"'}>${state.settings.webdav?.lastSyncStatus ? tHtml("最近同步：{0}{1}", escapeHtml(tBackend(state.settings.webdav.lastSyncStatus)), state.settings.webdav.lastSyncAtMs ? ` (${escapeHtml(formatLocalDateTime(state.settings.webdav.lastSyncAtMs))})` : "") : ""}</div>
-              ${
-                linkedToOfficial && hasPassphrase
-                  ? `
-                <div class="sync-ops-row">
-                  <button id="sync-sh-pull-events-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.selfHostedPullEventsBusy ? t("同步中...") : t("立即同步")}</button>
-                  <button id="sync-webdav-push-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPushBusy ? t("上传中...") : t("上传快照")}</button>
-                  <button id="sync-webdav-pull-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPullBusy ? t("拉取中...") : t("拉取全量快照")}</button>
-                </div>
-              `
-                  : ""
-              }
-            </div>
-            ${modal.webdavHint ? `<div class="modal-hint">${escapeHtml(tBackend(modal.webdavHint))}</div>` : ""}
-          </div>
-          <div class="sync-section">
-            <div class="sync-section-title">${tHtml("实时同步与端到端加密口令")}</div>
-            <label class="sync-relay-toggle">
-              <input id="sync-sh-realtime" type="checkbox" ${modal.selfHostedRealtimeEnabled ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("开启官方实时同步（消息 / 笔记 / 账号 / 加密附件）")}</span>
-            </label>
-            <label class="sync-relay-toggle">
-              <input id="sync-webdav-auto-full" type="checkbox" ${modal.webdavAutoIncludeFullConfig ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>Auto-backup includes full config (sessions + built-in brain + MCP + gateway / IM)</span>
-            </label>
-            <div class="sync-inline-row">
-              ${renderPwFieldHtml("sync-webdav-sync-pass", t("设置端到端加密口令（至少 4 位，本机加密不传服务端）"), modal.webdavSyncPassDraft, { maxlength: 128, disabled: busyAny })}
-              <button id="sync-webdav-auto-save-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavAutoSaving ? t("保存中...") : syncActive ? t("保存设置") : t("开启官方同步")}</button>
-            </div>
-            ${renderSyncE2eeWarnHtml()}
-            ${linkedToOfficial ? renderSyncResetE2eeHtml(modal, busyAny) : ""}
-          </div>
-          ${linkedToOfficial ? qrDetailsHtml(tHtml("跨设备一键绑定（二维码 / 配置串）"), false) : ""}
-        `;
-              }
-              if (syncModal.cloudMode === "self_hosted") {
-                const shLoggedIn =
-                  state.settings.webdav?.provider === "self_hosted" &&
-                  Boolean(state.settings.webdav?.authToken);
-                const shStatus = state.selfHostedSyncStatus;
-                const badgeClass = shStatus?.connected
-                  ? "online"
-                  : shStatus?.connecting
-                    ? "connecting"
-                    : "offline";
-                const badgeLabel = shStatus?.connected
-                  ? t("已实时连接")
-                  : shStatus?.connecting
-                    ? t("连接中...")
-                    : t("未实时连接");
-                const seqVal =
-                  shStatus?.latestSeq ?? state.settings.webdav?.syncEventsCursor ?? 0;
-                const revokingId = modal.selfHostedRevokingId;
-                const devicesHtml =
-                  modal.selfHostedDevicesOpen && modal.selfHostedDevices
-                    ? `<div class="self-hosted-device-list">
-                        ${
-                          modal.selfHostedDevices.length === 0
-                            ? `<div class="modal-hint">${tHtml("暂无其他设备记录")}</div>`
-                            : modal.selfHostedDevices
-                                .map(
-                                  (dev) => `
-                              <div class="self-hosted-device-row">
-                                <div class="self-hosted-device-meta">
-                                  <div class="self-hosted-device-name">${escapeHtml(dev.deviceName)} ${dev.current ? `<span class="self-hosted-badge online">${tHtml("本机")}</span>` : ""}</div>
-                                  <div class="self-hosted-device-sub">${escapeHtml(dev.platform)} · ${escapeHtml(formatLocalDateTime(dev.lastSeenMs))}</div>
-                                </div>
-                                <button class="mini-btn danger" data-revoke-device="${escapeHtml(dev.deviceId)}" type="button" ${busyAny ? "disabled" : ""}>${revokingId === dev.deviceId ? t("处理中...") : t("踢出")}</button>
-                              </div>
-                            `
-                                )
-                                .join("")
-                        }
-                      </div>`
-                    : "";
-                if (shLoggedIn) {
-                  return `
-          <div class="sync-section">
-            ${providerTabsHtml}
-            <div class="self-hosted-status-card" data-sync-status-card="self_hosted">
-              <div class="self-hosted-status-head">
-                <div>
-                  <div class="self-hosted-account-label">${tHtml("已登录：{0}", escapeHtml(state.settings.webdav?.username || "-"))}</div>
-                  <div class="self-hosted-server-url">${escapeHtml(state.settings.webdav?.url || "")}</div>
-                </div>
-                <span class="self-hosted-badge ${badgeClass}" data-sync-badge>${escapeHtml(badgeLabel)} · seq #${seqVal}</span>
-              </div>
-              <div class="modal-hint" data-sync-err ${shStatus?.lastError ? "" : 'style="display:none"'}>${shStatus?.lastError ? escapeHtml(tBackend(shStatus.lastError)) : ""}</div>
-              <div class="modal-hint" data-sync-last ${state.settings.webdav?.lastSyncStatus ? "" : 'style="display:none"'}>${state.settings.webdav?.lastSyncStatus ? tHtml("最近同步：{0}{1}", escapeHtml(tBackend(state.settings.webdav.lastSyncStatus)), state.settings.webdav.lastSyncAtMs ? ` (${escapeHtml(formatLocalDateTime(state.settings.webdav.lastSyncAtMs))})` : "") : ""}</div>
-              <div class="sync-ops-row">
-                <button id="sync-sh-pull-events-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.selfHostedPullEventsBusy ? t("同步中...") : t("立即同步")}</button>
-                <button id="sync-webdav-push-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPushBusy ? t("上传中...") : t("上传快照")}</button>
-                <button id="sync-webdav-pull-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPullBusy ? t("拉取中...") : t("拉取全量快照")}</button>
-                <button id="sync-sh-devices-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.selfHostedDevicesBusy ? t("加载中...") : t("已登录设备")}</button>
-                <button id="sync-sh-logout-btn" class="btn danger" type="button" ${busyAny ? "disabled" : ""}>${modal.selfHostedLogoutBusy ? t("退出中...") : t("退出账号")}</button>
-              </div>
-              ${devicesHtml}
-            </div>
-            ${modal.webdavHint ? `<div class="modal-hint">${escapeHtml(tBackend(modal.webdavHint))}</div>` : ""}
-          </div>
-          <div class="sync-section">
-            <div class="sync-section-title">${tHtml("实时同步与端到端加密设置")}</div>
-            <label class="sync-relay-toggle">
-              <input id="sync-sh-realtime" type="checkbox" ${modal.selfHostedRealtimeEnabled ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("开启 WebSocket 毫秒级实时推拉（消息 / 笔记 / 账号 / 附件）")}</span>
-            </label>
-            <label class="sync-relay-toggle">
-              <input id="sync-webdav-auto-full" type="checkbox" ${modal.webdavAutoIncludeFullConfig ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>Auto-backup includes full config (sessions + built-in brain + MCP + gateway / IM)</span>
-            </label>
-            <div class="sync-inline-row">
-              ${renderPwFieldHtml("sync-webdav-sync-pass", t("端到端加密口令（至少 4 位，本机加密不传服务端）"), modal.webdavSyncPassDraft, { maxlength: 128, disabled: busyAny })}
-              <button id="sync-webdav-auto-save-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavAutoSaving ? t("保存中...") : t("保存设置")}</button>
-            </div>
-            ${renderSyncE2eeWarnHtml()}
-            ${renderSyncResetE2eeHtml(modal, busyAny)}
-          </div>
-          ${qrDetailsHtml(tHtml("跨设备一键绑定（二维码 / 配置串）"), true)}
-        `;
-                }
-                return `
-          <div class="sync-section">
-            ${providerTabsHtml}
-            <div class="modal-hint">${tHtml("连接你自己部署的同步服务端（Docker 或 Cloudflare），基于 WebSocket 实时同步群聊、单聊、笔记、账号与加密附件，服务端只存密文。")}</div>
-            <input id="sync-webdav-url" class="modal-input" maxlength="512" placeholder="${tHtml("自建服务端地址（如 https://hub.example.com 或 http://127.0.0.1:8787）")}" value="${escapeHtml(modal.webdavUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-            <div class="self-hosted-auth-card">
-              <div class="self-hosted-mode-tabs">
-                <button class="cloud-provider-tab ${modal.selfHostedAuthMode === "login" ? "active" : ""}" data-sh-auth-mode="login" type="button" ${busyAny ? "disabled" : ""}>${tHtml("登录已有账号")}</button>
-              </div>
-              <div class="sync-inline-row">
-                <input id="sync-webdav-user" class="modal-input" maxlength="64" placeholder="${tHtml("同步用户名（3~64 位）")}" value="${escapeHtml(modal.webdavUserDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-                <input id="sync-sh-pass" class="modal-input" type="password" maxlength="256" placeholder="${tHtml("账号登录密码（至少 6 位）")}" value="${escapeHtml(modal.selfHostedPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
-              </div>
-              ${renderPwFieldHtml("sync-sh-e2ee-pass", t("端到端加密口令（至少 4 位，本机加密不传服务端）"), modal.webdavSyncPassDraft, { maxlength: 128, disabled: busyAny })}
-              ${renderSyncE2eeWarnHtml()}
-              <div class="sync-ops-row">
-                <button id="sync-sh-submit-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.selfHostedAuthBusy ? t("连接中...") : t("登录并连接同步")}</button>
-              </div>
-            </div>
-            ${modal.webdavHint ? `<div class="modal-hint">${escapeHtml(tBackend(modal.webdavHint))}</div>` : ""}
-          </div>
-          ${qrDetailsHtml(tHtml("已有设备？扫码或粘贴配置串快速接入"), false)}
-        `;
-              }
-              return `
-          <div class="sync-section">
-            <div class="sync-section-title">${tHtml("WebDAV 私有云配置")}</div>
-            <div class="modal-hint">${tHtml("支持坚果云、Nextcloud、AList / OpenList、NAS 等标准 WebDAV，所有数据均在本机 AES-256-GCM 端到端加密后上传。")}</div>
-            ${providerTabsHtml}
-            <input id="sync-webdav-url" class="modal-input" maxlength="512" placeholder="${tHtml("WebDAV 地址（如 https://dav.jianguoyun.com/dav/tufan/）")}" value="${escapeHtml(modal.webdavUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-            <div class="sync-inline-row">
-              <input id="sync-webdav-user" class="modal-input" maxlength="128" placeholder="${tHtml("用户名 / 邮箱")}" value="${escapeHtml(modal.webdavUserDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-              <input id="sync-webdav-pass" class="modal-input" type="password" maxlength="256" placeholder="${tHtml("应用密码")}" value="${escapeHtml(modal.webdavPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
-            </div>
-            <div class="sync-inline-row">
-              <input id="sync-webdav-filename" class="modal-input" maxlength="128" placeholder="${tHtml("同步文件名（默认 maam-sync.maam）")}" value="${escapeHtml(modal.webdavFilenameDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-              <button id="sync-webdav-test-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavTestBusy ? t("测试中...") : t("测试连接")}</button>
-            </div>
-            ${modal.webdavHint ? `<div class="modal-hint">${escapeHtml(tBackend(modal.webdavHint))}</div>` : ""}
-          </div>
-          <div class="sync-section">
-            <div class="sync-section-title">${tHtml("端到端加密上传与合并")}</div>
-            ${renderPwFieldHtml("sync-webdav-sync-pass", t("设置/输入端到端加密口令（至少 4 位，两端需一致）"), modal.webdavSyncPassDraft, { maxlength: 128, disabled: busyAny })}
-            ${renderSyncE2eeWarnHtml()}
-            <div class="sync-ops-row">
-              <button id="sync-webdav-push-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPushBusy ? t("加密上传中...") : t("加密上传到云端")}</button>
-              <button id="sync-webdav-pull-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPullBusy ? t("拉取解密中...") : t("从云端拉取并合并")}</button>
-            </div>
-            ${modal.error ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>` : ""}
-            ${summary ? `<div class="modal-hint">${tHtml("同步成功：新增 {0} 个账号，更新 {1} 个账号，写入 {2} 个登录态", summary.addedAccounts, summary.updatedAccounts, summary.importedCookieAccounts)}</div>` : ""}
-          </div>
-          <div class="sync-section webdav-auto-box">
-            <div class="sync-section-title">${tHtml("WebDAV 定时自动同步")}</div>
-            <label class="sync-relay-toggle">
-              <input id="sync-webdav-auto-enabled" type="checkbox" ${modal.webdavAutoEnabled ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("开启后台定时自动推送变更")}</span>
-            </label>
-            <label class="sync-relay-toggle">
-              <input id="sync-webdav-auto-pull" type="checkbox" ${modal.webdavAutoPullStartup ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("应用启动时自动从云端拉取并合并")}</span>
-            </label>
-            <label class="sync-relay-toggle">
-              <input id="sync-cloud-auto-push-auth" type="checkbox" ${modal.cloudAutoPushOnAuth ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("账号登录 / 导入 Cookie 后即时自动推送最新登录态")}</span>
-            </label>
-            <label class="sync-relay-toggle">
-              <input id="sync-cloud-auto-pull-resume" type="checkbox" ${modal.cloudAutoPullOnResume ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("切回前台或切到失效账号时自动拉取云端最新登录态恢复")}</span>
-            </label>
-            <label class="sync-relay-toggle">
-              <input id="sync-webdav-auto-full" type="checkbox" ${modal.webdavAutoIncludeFullConfig ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("自动同步中包含全量配置（内置大脑 / MCP / 网关 / IM / 应用设置）")}</span>
-            </label>
-            <div class="sync-inline-row">
-              <label class="modal-desc" for="sync-webdav-auto-interval">${tHtml("定时同步间隔（分钟）")}</label>
-              <select id="sync-webdav-auto-interval" class="modal-input webdav-interval-select" ${busyAny ? "disabled" : ""}>
-                ${(() => {
-                  const intervalMins = modal.webdavAutoIntervalMins;
-                  return [5, 15, 30, 60]
-                    .map(
-                      (m) =>
-                        `<option value="${m}" ${intervalMins === m ? "selected" : ""}>${tHtml("每 {0} 分钟", m)}</option>`
-                    )
-                    .join("");
-                })()}
-              </select>
-              <button id="sync-webdav-auto-save-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavAutoSaving ? t("保存中...") : t("保存自动同步设置")}</button>
-            </div>
-            ${
-              state.settings.webdav?.lastSyncStatus
-                ? `<div class="modal-hint">${tHtml("最近同步：{0}{1}", escapeHtml(tBackend(state.settings.webdav.lastSyncStatus)), state.settings.webdav.lastSyncAtMs ? ` (${escapeHtml(formatLocalDateTime(state.settings.webdav.lastSyncAtMs))})` : "")}</div>`
-                : ""
-            }
-          </div>
-          ${qrDetailsHtml(tHtml("跨设备一键绑定（二维码 / 配置串）"), true)}
-        `;
-            })()
-          : `
+    const tabBody = `
           <div class="sync-section">
             <div class="sync-section-title">Create full backup</div>
             <div class="modal-hint">One AES-256-GCM encrypted .maam file containing all selected accounts, their login sessions, settings, group chats and notes. Keep the passphrase safe — it cannot be recovered.</div>
@@ -10681,11 +10268,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="settings-mobile-head">
             <div class="modal-title">Backup &amp; Restore</div>
             <button id="sync-close-x-btn" class="ghost-icon-btn modal-close-x" type="button" aria-label="${tHtml("关闭")}" title="${tHtml("关闭")}" ${busyAny ? "disabled" : ""}>${ICON_WIN_CLOSE}</button>
-          </div>
-          <div class="sync-tabs">
-            <button id="sync-tab-lan" class="sync-tab-btn ${modal.tab === "lan" ? "active" : ""}" type="button" ${busyAny ? "disabled" : ""}>LAN transfer</button>
-            <button id="sync-tab-webdav" class="sync-tab-btn ${modal.tab === "webdav" ? "active" : ""}" type="button" ${busyAny ? "disabled" : ""}>Cloud sync</button>
-            <button id="sync-tab-file" class="sync-tab-btn ${modal.tab === "file" ? "active" : ""}" type="button" ${busyAny ? "disabled" : ""}>Backup file</button>
           </div>
           <label class="sync-relay-toggle">
             <input id="sync-full-config-toggle" type="checkbox" ${modal.includeFullConfig ? "checked" : ""} ${busyAny ? "disabled" : ""} />
@@ -13923,12 +13505,12 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
           <button id="sync-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_SYNC}</span>
             <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("多端加密同步")}</span>
+              <span class="me-cell-label">Backup &amp; Restore</span>
               <span class="me-cell-sub">${(() => {
                 const syncInd = getCloudSyncIndicator(state);
                 return syncInd
                   ? escapeHtml(syncInd.subtitle)
-                  : tHtml("自建实时同步 / WebDAV / 局域网");
+                  : "Encrypted backup file";
               })()}</span>
             </span>
             ${(() => {
@@ -18240,7 +17822,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   };
 
-  const openSyncModal = async (initialTab?: "lan" | "webdav" | "file") => {
+  const openSyncModal = async (initialTab?: "file") => {
     if (modal.kind !== "none") return;
     trackFeature("modal.sync");
     let savedRelay = "";
@@ -18255,13 +17837,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       : normalizeCloudProviderUi(w?.provider);
     const initialCloudProvider: CloudSyncProvider =
       initialCloudMode === "webdav" ? "webdav" : "self_hosted";
-    const preferCloudTab = Boolean(
-      (w?.provider === "self_hosted" && (w.url?.trim() || w.authToken?.trim())) ||
-        w?.autoSyncEnabled
-    );
     await setModal({
       kind: "sync",
-      tab: initialTab ?? (preferCloudTab ? "webdav" : "file"),
+      tab: initialTab ?? "file",
       includeProxy: false,
       includeFullConfig: savedIncludeFullConfig,
       selectedAccountKeys: state.accounts.map((a) => `${a.providerId}:${a.uuid}`),
@@ -22087,41 +21665,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     modal.error = undefined;
   });
 
-  document.querySelector("#sync-tab-lan")?.addEventListener("click", () => {
-    if (modal.kind !== "sync") return;
-    modal.tab = "lan";
-    modal.error = undefined;
-    modal.copyHint = undefined;
-    modal.webdavHint = undefined;
-    modal.resetE2eeOpen = false;
-    modal.resetE2eePassDraft = "";
-    modal.resetE2eeConfirmDraft = "";
-    render();
-  });
 
-  document.querySelector("#sync-tab-webdav")?.addEventListener("click", () => {
-    if (modal.kind !== "sync") return;
-    modal.tab = "webdav";
-    modal.error = undefined;
-    modal.copyHint = undefined;
-    modal.webdavHint = undefined;
-    modal.resetE2eeOpen = false;
-    modal.resetE2eePassDraft = "";
-    modal.resetE2eeConfirmDraft = "";
-    render();
-  });
 
-  document.querySelector("#sync-tab-file")?.addEventListener("click", () => {
-    if (modal.kind !== "sync") return;
-    modal.tab = "file";
-    modal.error = undefined;
-    modal.copyHint = undefined;
-    modal.webdavHint = undefined;
-    modal.resetE2eeOpen = false;
-    modal.resetE2eePassDraft = "";
-    modal.resetE2eeConfirmDraft = "";
-    render();
-  });
 
   const buildCloudRequestConfig = (cur: Extract<typeof modal, { kind: "sync" }>) => {
     const officialAcct =
