@@ -85,6 +85,8 @@ jobs:
             libgl1-mesa-dev \
             libasound2-dev \
             libdbus-1-dev \
+            libpipewire-0.3-dev \
+            libspa-0.2-dev \
             patchelf \
             file
       - uses: actions/setup-node@v6
