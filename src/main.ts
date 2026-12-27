@@ -6189,7 +6189,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         </div>
       </div>
       <div class="glass-topbar-right">
-        <button id="topbar-refresh-btn" class="glass-icon-pill ${topbarRefreshing ? "spinning" : ""}" title="Refresh account status" type="button" ${topbarRefreshing ? "disabled" : ""}>${ICON_REFRESH}</button>
+        <button id="topbar-refresh-btn" class="glass-icon-pill ${topbarRefreshing ? "spinning" : ""}" title="Refresh" aria-label="Refresh" type="button" ${topbarRefreshing ? "disabled" : ""}>${ICON_REFRESH}</button>
         <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("打开快速命令与搜索")}" type="button">
           <span>${tHtml("命令")}</span>
           <span class="glass-cmd-kbd">${kbdText}</span>
@@ -19403,18 +19403,39 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (topbarRefreshing) return;
     topbarRefreshing = true;
     render();
+    const startedAt = Date.now();
     try {
-      await Promise.all([
-        refreshWelfareData(true, false),
-        snapshot?.cloudAccount?.loggedIn
-          ? invoke<ManagerSnapshot>("account_refresh_profile")
-              .then((nextSnap) => {
-                acceptSnapshot(nextSnap);
-              })
-              .catch(() => {})
-          : Promise.resolve(),
-      ]);
+      const active = snapshot?.activeAccount ?? null;
+      const activeIsRealAccount = Boolean(
+        active &&
+          snapshot?.accounts.some(
+            (a) => a.providerId === active.providerId && a.uuid === active.uuid
+          )
+      );
+      // Reload the open account's webview/session first (if any), then
+      // refresh quota/status for all accounts and pull a fresh snapshot
+      // so the account list reflects the latest state.
+      if (active && activeIsRealAccount) {
+        const nextSnap = await invoke<ManagerSnapshot>("reload_account", {
+          providerId: active.providerId,
+          uuid: active.uuid,
+        }).catch(() => null);
+        if (nextSnap) acceptSnapshot(nextSnap);
+      }
+      const quotaSnap = await invoke<ManagerSnapshot>("trigger_quota_sync").catch(
+        () => null
+      );
+      if (quotaSnap) acceptSnapshot(quotaSnap);
+      const freshSnap = await invoke<ManagerSnapshot>("get_manager_state").catch(
+        () => null
+      );
+      if (freshSnap) acceptSnapshot(freshSnap);
     } finally {
+      // Keep the spinning feedback visible briefly even on fast refreshes.
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 650) {
+        await new Promise((resolve) => setTimeout(resolve, 650 - elapsed));
+      }
       topbarRefreshing = false;
       render();
     }
