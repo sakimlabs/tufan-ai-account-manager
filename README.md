@@ -10,7 +10,7 @@ backup. Published by Md. Sakim (sakimlabs).
 
 Platforms: **Windows, Linux, Android, macOS** (iOS is not supported).
 
-Current version: **1.1.1**.
+Current version: **1.1.2**.
 
 ## Features
 

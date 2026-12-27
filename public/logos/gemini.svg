@@ -1,11 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="g" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4E8DF7" />
-      <stop offset="50%" stop-color="#8B6DF8" />
-      <stop offset="100%" stop-color="#E4658E" />
+    <linearGradient id="g" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4796e3"/>
+      <stop offset="52%" stop-color="#9177c7"/>
+      <stop offset="100%" stop-color="#d96570"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="#0F172A" />
-  <path d="M32 10C32 22.15 41.85 32 54 32C41.85 32 32 41.85 32 54C32 41.85 22.15 32 10 32C22.15 32 32 22.15 32 10Z" fill="url(#g)" />
+  <rect width="64" height="64" rx="15" fill="#131a2e"/>
+  <path d="M30 5C30 20.5 42.5 32 58 32C42.5 32 30 43.5 30 59C30 43.5 17.5 32 2 32C17.5 32 30 20.5 30 5Z" transform="translate(2 0) scale(0.94)" fill="url(#g)"/>
+  <path d="M50 42c0 4.4 3.6 8 8 8-4.4 0-8 3.6-8 8 0-4.4-3.6-8-8-8 4.4 0 8-3.6 8-8Z" fill="url(#g)" opacity="0.85"/>
 </svg>

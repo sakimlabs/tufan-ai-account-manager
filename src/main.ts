@@ -2300,11 +2300,12 @@ const directAttachedFiles: Record<string, DirectDraftAttachment[]> = {};
 type ProviderLogoSpec = { src: string; fullBleed: boolean; monoDark?: boolean };
 
 // Only Muse, ChatGPT, Gemini and Claude sections exist (owner decision,
-// 2026-12-27). Claude has no bundled logo yet and uses the letter badge.
+// 2026-12-27). All four have bundled brand icons in public/logos/.
 const PROVIDER_LOGOS: Record<string, ProviderLogoSpec> = {
   muse: { src: "/logos/muse.png", fullBleed: true },
-  dot: { src: "/logos/dot.png", fullBleed: false },
+  dot: { src: "/logos/chatgpt.svg", fullBleed: true },
   gemini: { src: "/logos/gemini.svg", fullBleed: true },
+  claude: { src: "/logos/claude.svg", fullBleed: true },
 };
 
 const UNSUPPORTED_BUILTIN_PROVIDER_IDS = new Set(["grok", "instinct"]);
@@ -2494,7 +2495,6 @@ const EXTERNAL_AGENT_PRESETS: Array<{
 ];
 
 const ICON_REFRESH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>`;
-const ICON_COMPUTER_CONTROL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`;
 const ICON_EDIT = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
 const ICON_TRASH = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 const ICON_USER_PLUS = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>`;
@@ -6185,7 +6185,6 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
   const isMac = state.platform === "macos";
   const kbdText = isMac ? "⌘K" : "Ctrl K";
   const syncInd = getCloudSyncIndicator(state);
-  const remoteCount = (state.remoteHosts ?? []).length;
   const winControls = renderWindowsCaptionControls(state.platform);
 
   const extCtx = buildDesktopExtensionContext(state);
@@ -6225,22 +6224,6 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         </div>
       </div>
       <div class="glass-topbar-right">
-        ${(() => {
-          const cuEnabled = Boolean(state.settings.computerUse?.enabled);
-          if (!cuEnabled && remoteCount <= 0) return "";
-          const hostCount = remoteCount + (cuEnabled ? 1 : 0);
-          const tip = cuEnabled
-            ? remoteCount > 0
-              ? t("电脑控制已开启 · 共 {0} 台电脑在线（点击管理）", String(hostCount))
-              : t("电脑控制已开启（点击管理设置）")
-            : t("{0} 台远程电脑在线（点击管理）", String(remoteCount));
-          const activeClass = modal.kind === "settings" && modal.tab === "computer" ? "active" : "";
-          const badgeHtml =
-            hostCount > 1
-              ? `<span class="computer-control-count">${hostCount}</span>`
-              : `<span class="computer-control-dot" aria-hidden="true"></span>`;
-          return `<button id="topbar-computer-control-btn" class="glass-icon-pill computer-control-pill ${activeClass}" title="${escapeHtml(tip)}" type="button">${ICON_COMPUTER_CONTROL}${badgeHtml}</button>`;
-        })()}
         <button id="topbar-refresh-btn" class="glass-icon-pill ${topbarRefreshing ? "spinning" : ""}" title="Refresh account status" type="button" ${topbarRefreshing ? "disabled" : ""}>${ICON_REFRESH}</button>
         <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("打开快速命令与搜索")}" type="button">
           <span>${tHtml("命令")}</span>
@@ -8674,7 +8657,9 @@ function resolveAccountAvatarUrl(
     }
     return acc.avatarUrl;
   }
-  if (acc?.providerId === "dot") return "/logos/dot.png";
+  if (acc?.providerId === "dot") return "/logos/chatgpt.svg";
+  if (acc?.providerId === "claude") return "/logos/claude.svg";
+  if (acc?.providerId === "gemini") return "/logos/gemini.svg";
   return undefined;
 }
 
@@ -10753,12 +10738,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       { id: "appearance", label: t("外观") },
       { id: "automation", label: t("智能与保活") },
       { id: "notifications", label: t("消息提醒") },
-      ...(!isMobile
-        ? [
-            { id: "computer" as const, label: t("电脑控制") },
-            { id: "mcp" as const, label: t("MCP 扩展") },
-          ]
-        : []),
       { id: "network" as const, label: t("网络与诊断") },
     ];
     const requestedTab = modal.tab;
@@ -10813,98 +10792,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
         </div>
       </div>
-      <div class="appearance-section">
-        <div class="appearance-row-head">
-          <div>
-            <div class="appearance-title">${tHtml("翻译与 Agent 账号")}</div>
-            <div class="appearance-sub">${tHtml("社交指纹容器右键翻译时使用的引擎与目标语言；选协议翻译可指定 Muse（独立旁聊）、Hark、Cue、小豆、Dot 及 API/CLI 成员多号轮询。")}</div>
-          </div>
-        </div>
-        <label class="setting-row" for="modal-translation-engine">
-          <span class="setting-label">${tHtml("翻译引擎")}</span>
-          <select id="modal-translation-engine" class="modal-input setting-select" ${saving ? "disabled" : ""}>
-            <option value="free" ${modal.translationEngine === "free" ? "selected" : ""}>${tHtml("免费翻译（免配置）")}</option>
-            <option value="muse_side_chat" ${modal.translationEngine === "muse_side_chat" ? "selected" : ""}>${tHtml("AI 助手协议翻译（支持全部 Agent 账号）")}</option>
-            <option value="brain" ${modal.translationEngine === "brain" ? "selected" : ""}>${tHtml("本机内置大脑 / API")}</option>
-          </select>
-        </label>
-        <label class="setting-row" for="modal-translation-lang">
-          <span class="setting-label">${tHtml("接收消息默认译为")}</span>
-          <select id="modal-translation-lang" class="modal-input setting-select" ${saving ? "disabled" : ""}>
-            <option value="zh-CN" ${modal.translationTargetLang === "zh-CN" ? "selected" : ""}>Chinese (zh-CN)</option>
-            <option value="en" ${modal.translationTargetLang === "en" ? "selected" : ""}>English (en)</option>
-            <option value="ja" ${modal.translationTargetLang === "ja" ? "selected" : ""}>Japanese (ja)</option>
-            <option value="ko" ${modal.translationTargetLang === "ko" ? "selected" : ""}>Korean (ko)</option>
-            <option value="es" ${modal.translationTargetLang === "es" ? "selected" : ""}>Español (es)</option>
-          </select>
-        </label>
-        <label class="setting-row" for="modal-translation-secondary-lang">
-          <span class="setting-label">${tHtml("已是默认语言时互译为（含输入框）")}</span>
-          <select id="modal-translation-secondary-lang" class="modal-input setting-select" ${saving ? "disabled" : ""}>
-            <option value="en" ${modal.translationSecondaryLang === "en" ? "selected" : ""}>English (en)</option>
-            <option value="zh-CN" ${modal.translationSecondaryLang === "zh-CN" ? "selected" : ""}>Chinese (zh-CN)</option>
-            <option value="ja" ${modal.translationSecondaryLang === "ja" ? "selected" : ""}>Japanese (ja)</option>
-            <option value="ko" ${modal.translationSecondaryLang === "ko" ? "selected" : ""}>Korean (ko)</option>
-            <option value="es" ${modal.translationSecondaryLang === "es" ? "selected" : ""}>Español (es)</option>
-          </select>
-        </label>
-        ${(() => {
-          if (modal.translationEngine !== "muse_side_chat") return "";
-          const selectedUuids = modal.translationMuseUuids;
-          const protoProviders = new Set(["muse", "hark", "cue", "xiaodou", "dot", "gemini"]);
-          const providerTagMap: Record<string, string> = {
-            muse: "Muse",
-            hark: "Hark",
-            cue: "Cue",
-            xiaodou: t("小豆"),
-            dot: "Dot",
-            gemini: "Gemini",
-          };
-          const items: Array<{ id: string; tag: string; label: string }> = [];
-          for (const a of state.accounts) {
-            if (!protoProviders.has(a.providerId)) continue;
-            items.push({
-              id: a.uuid,
-              tag: providerTagMap[a.providerId] ?? a.providerId,
-              label: localizeAccountAlias(a.alias),
-            });
-          }
-          for (const ext of state.externalAgents ?? []) {
-            if (isMobile && ext.kind === "local_cli") continue;
-            items.push({
-              id: `ext:${ext.id}`,
-              tag: ext.kind === "local_cli" ? "CLI" : "API",
-              label: ext.name,
-            });
-          }
-          if (items.length === 0) {
-            return `<div class="modal-hint">${tHtml("当前尚未添加可用的 Agent 账号，请先在 AI 助手中登录 Muse / Hark / Cue / 小豆 / Dot 或配置 API 成员。")}</div>`;
-          }
-          return `
-            <div class="setting-field">
-              <div class="setting-field-head">
-                <span class="modal-desc">${tHtml("指定用于翻译的 Agent 账号（多选自动轮询，全不选则自动使用全部已登录 Agent 及 API 成员）")}</span>
-              </div>
-              <div class="preset-chips">
-                ${(() => {
-                  const selectedLower = new Set(selectedUuids.map((s) => s.toLowerCase()));
-                  return items
-                    .map((item) => {
-                      const checked = selectedLower.has(item.id.toLowerCase());
-                      return `<label class="preset-chip" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                        <input type="checkbox" data-translation-muse-uuid="${escapeHtml(item.id)}" ${checked ? "checked" : ""} ${saving ? "disabled" : ""} />
-                        <span class="wx-brand-tag">${escapeHtml(item.tag)}</span>
-                        <span>${escapeHtml(item.label)}</span>
-                      </label>`;
-                    })
-                    .join("");
-                })()}
-              </div>
-            </div>
-          `;
-        })()}
-      </div>
-      ${!isMobile ? `
+${!isMobile ? `
       <label class="setting-row" for="modal-tray-checkbox">
         <span class="setting-label">${tHtml("关闭主窗口时最小化到系统托盘")}</span>
         <input id="modal-tray-checkbox" class="setting-checkbox" type="checkbox" ${modal.minimizeToTray ? "checked" : ""} ${saving ? "disabled" : ""} />
@@ -11324,181 +11212,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <div class="modal-hint">${tHtml("本页外观与毛玻璃选项即时生效并自动保存在本地；其余分页设置请点击右下角「保存」。")}</div>
     `;
 
-    const computerTabHtml = `
-      <label class="modal-check-row">
-        <input id="cu-enabled-checkbox" class="setting-checkbox" type="checkbox" ${modal.cuEnabledDraft ? "checked" : ""} ${saving ? "disabled" : ""} />
-        <span>${tHtml("允许叠号中的 AI 助手控制当前电脑（Muse / Hark / Cue / 内置大脑均可用，无需强制配置大脑）")}</span>
-      </label>
-      ${
-        `<div class="modal-desc">${tHtml("当前同步服务暂不支持跨设备远程控制电脑；支持账号、Cookie、代理池、笔记与聊天记录同步。")}</div>`
-      }
-      
-      ${
-        !isMobile
-          ? `<div class="cu-perms-row">
-              <span class="cu-perm-pill ${modal.cuQueueStatus?.busy ? "warn" : "ok"}">${
-                modal.cuQueueStatus?.busy
-                  ? tHtml(
-                      "控制队列：执行中 {0} ({1}) · 排队 {2}",
-                      escapeHtml(modal.cuQueueStatus.activeTool || "desktop"),
-                      escapeHtml(modal.cuQueueStatus.activeCaller || "-"),
-                      modal.cuQueueStatus.waitingCount ?? 0
-                    )
-                  : tHtml("控制队列：空闲")
-              }</span>
-              <button id="cu-refresh-queue-btn" class="mini-btn" type="button">${tHtml("刷新队列")}</button>
-            </div>
-            <label class="modal-check-row">
-              <input id="cu-serialize-shell-file-checkbox" class="setting-checkbox" type="checkbox" ${modal.cuSerializeShellFileDraft ? "checked" : ""} ${saving ? "disabled" : ""} />
-              <span>${tHtml("Shell 与文件读写也加入全局串行队列（防止多成员并发跑命令抢资源）")}</span>
-            </label>`
-          : ""
-      }
-      <div class="cu-grid-row">
-        <div class="cu-field">
-          <label class="modal-desc" for="cu-approval-select">${tHtml("安全审批策略")}</label>
-          <select id="cu-approval-select" class="modal-input" ${saving ? "disabled" : ""}>
-            <option value="auto_gui_ask_shell" ${modal.cuApprovalModeDraft === "auto_gui_ask_shell" ? "selected" : ""}>${tHtml("键鼠自动 · Shell/写文件审批（推荐）")}</option>
-            <option value="always_ask" ${modal.cuApprovalModeDraft === "always_ask" ? "selected" : ""}>${tHtml("每步操作前都确认")}</option>
-            <option value="auto_all" ${modal.cuApprovalModeDraft === "auto_all" ? "selected" : ""}>${tHtml("全部自动执行（仅黑名单拦截）")}</option>
-          </select>
-        </div>
-        <div class="cu-field cu-field-sm">
-          <label class="modal-desc" for="cu-max-steps-input">${tHtml("单次最大轮次（0 = 不限）")}</label>
-          <input id="cu-max-steps-input" class="modal-input" type="number" min="0" max="100" list="cu-max-steps-presets" value="${modal.cuMaxStepsDraft}" ${saving ? "disabled" : ""} />
-          <datalist id="cu-max-steps-presets">
-            <option value="0"></option>
-            <option value="20"></option>
-            <option value="40"></option>
-            <option value="80"></option>
-          </datalist>
-        </div>
-      </div>
-      <div class="setting-field">
-        <label class="modal-desc" for="cu-blocklist-input">${tHtml("安全黑名单（禁止在这些前台应用内执行键鼠操作，每行一个）")}</label>
-        <textarea id="cu-blocklist-input" class="modal-input" rows="3" ${saving ? "disabled" : ""}>${escapeHtml(modal.cuBlocklistDraft)}</textarea>
-      </div>
-      <div class="modal-hint">${tHtml("急停快捷键：Cmd/Ctrl+Shift+Esc（执行中可随时一键中止）")}</div>
-    `;
-
-    const sModal = modal;
-    const localMcpSt = sModal.localMcpStatus;
-    const mcpServers = state.settings.mcpServers ?? [];
-    const mcpListHtml =
-      mcpServers.length === 0
-        ? `<div class="group-picker-empty">${tHtml("暂未接入外部 MCP 工具，可点击下方预设或手动添加。")}</div>`
-        : mcpServers
-            .map((srv) => {
-              const summary =
-                srv.transport === "stdio"
-                  ? `${srv.command} ${srv.args.join(" ")}`.trim()
-                  : srv.url;
-              const testing = sModal.mcpTestingId === srv.id;
-              const testRes = sModal.mcpTestResults[srv.id];
-              const testBadge = testRes
-                ? testRes.ok
-                  ? `<div class="mcp-test-ok">${tHtml("已发现 {0} 个工具：{1}", testRes.tools.length, escapeHtml(testRes.tools.map((x) => x.name).slice(0, 6).join(", ")))}</div>`
-                  : `<div class="mcp-test-err">${escapeHtml(testRes.error || t("连接失败"))}</div>`
-                : "";
-              return `
-                <div class="ext-agent-card mcp-server-row">
-                  <div class="ext-agent-main">
-                    <div class="ext-agent-meta">
-                      <div class="ext-agent-name">${escapeHtml(srv.name)} <span class="ext-cap-badge">${srv.transport === "http" ? "HTTP" : "Stdio"}</span></div>
-                      <div class="ext-agent-desc">${escapeHtml(summary)}</div>
-                      ${testBadge}
-                    </div>
-                  </div>
-                  <div class="ext-agent-actions">
-                    <label class="mcp-toggle-label">
-                      <input type="checkbox" class="setting-checkbox" data-mcp-toggle-id="${escapeHtml(srv.id)}" ${srv.enabled ? "checked" : ""} ${saving ? "disabled" : ""} />
-                      <span>${tHtml("启用")}</span>
-                    </label>
-                    <button class="mini-btn" data-mcp-test-id="${escapeHtml(srv.id)}" type="button" ${saving || testing ? "disabled" : ""}>${testing ? t("测试中...") : t("测试连接")}</button>
-                    <button class="mini-link-btn danger" data-mcp-del-id="${escapeHtml(srv.id)}" type="button" ${saving ? "disabled" : ""}>${tHtml("删除")}</button>
-                  </div>
-                </div>
-              `;
-            })
-            .join("");
-
-    const mcpTabHtml = `
-      <div class="mcp-section-box">
-        <div class="mcp-section-head">
-          <span class="mcp-section-title">${tHtml("本地 MCP Server（开放叠号能力给 Claude Code / Codex）")}</span>
-          <span class="cu-perm-pill ${localMcpSt?.running ? "ok" : "warn"}">${localMcpSt?.running ? tHtml("运行中") : tHtml("未启动")}</span>
-        </div>
-        <label class="modal-check-row">
-          <input id="mcp-local-enabled" class="setting-checkbox" type="checkbox" ${modal.localMcpEnabledDraft ? "checked" : ""} ${saving ? "disabled" : ""} />
-          <span>${tHtml("开启本地 HTTP MCP 服务（仅监听 127.0.0.1，支持外部 Agent 识别在线账号并调用多平台/群聊/笔记，不暴露 Cookie）")}</span>
-        </label>
-        <div class="cu-grid-row">
-          <div class="cu-field cu-field-sm">
-            <label class="modal-desc" for="mcp-local-port">${tHtml("监听端口")}</label>
-            <input id="mcp-local-port" class="modal-input" type="number" min="1024" max="65535" value="${modal.localMcpPortDraft}" ${saving ? "disabled" : ""} />
-          </div>
-          <div class="cu-field">
-            <label class="modal-desc">${tHtml("服务地址")}</label>
-            <input class="modal-input" readonly value="${escapeHtml(localMcpSt?.endpoint || `http://127.0.0.1:${modal.localMcpPortDraft}/mcp`)}" />
-          </div>
-        </div>
-        <div class="mcp-btn-row">
-          <button id="mcp-local-save-btn" class="mini-btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("保存本地服务")}</button>
-          <button id="mcp-local-regen-btn" class="mini-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("重置密钥")}</button>
-          <button id="mcp-local-copy-cfg-btn" class="mini-btn" type="button">${tHtml("复制 Claude / Codex 配置")}</button>
-        </div>
-        ${localMcpSt?.lastError ? `<div class="mcp-test-err">${escapeHtml(localMcpSt.lastError)}</div>` : ""}
-      </div>
-
-      <div class="mcp-section-box">
-        <div class="mcp-section-title">${tHtml("接入外部 MCP 工具（内置大脑自动调用）")}</div>
-        <div class="skill-presets-row">
-          <span class="skill-presets-label">${tHtml("预设：")}</span>
-          <button class="skill-preset-chip" data-mcp-preset="playwright" type="button">+ Playwright ${tHtml("浏览器")}</button>
-          <button class="skill-preset-chip" data-mcp-preset="filesystem" type="button">+ ${tHtml("桌面文件")}</button>
-          <button class="skill-preset-chip" data-mcp-preset="http" type="button">+ HTTP MCP</button>
-        </div>
-        <div class="cu-grid-row">
-          <div class="cu-field">
-            <input id="mcp-srv-name" class="modal-input" maxlength="40" placeholder="${tHtml("扩展名称（如：Playwright）")}" value="${escapeHtml(modal.mcpNameDraft)}" ${saving ? "disabled" : ""} />
-          </div>
-          <div class="cu-field cu-field-sm">
-            <select id="mcp-srv-transport" class="modal-input" ${saving ? "disabled" : ""}>
-              <option value="stdio" ${modal.mcpTransportDraft === "stdio" ? "selected" : ""}>Stdio</option>
-              <option value="http" ${modal.mcpTransportDraft === "http" ? "selected" : ""}>HTTP</option>
-            </select>
-          </div>
-        </div>
-        ${
-          modal.mcpTransportDraft === "stdio"
-            ? `
-              <div class="cu-grid-row">
-                <div class="cu-field cu-field-sm">
-                  <input id="mcp-srv-cmd" class="modal-input" placeholder="${tHtml("命令（如 npx）")}" value="${escapeHtml(modal.mcpCommandDraft)}" ${saving ? "disabled" : ""} />
-                </div>
-                <div class="cu-field">
-                  <input id="mcp-srv-args" class="modal-input" placeholder="${tHtml("参数（空格分隔，如 @playwright/mcp@latest）")}" value="${escapeHtml(modal.mcpArgsDraft)}" ${saving ? "disabled" : ""} />
-                </div>
-              </div>
-            `
-            : `
-              <div class="cu-grid-row">
-                <div class="cu-field">
-                  <input id="mcp-srv-url" class="modal-input" placeholder="http://127.0.0.1:8931/mcp" value="${escapeHtml(modal.mcpUrlDraft)}" ${saving ? "disabled" : ""} />
-                </div>
-                <div class="cu-field cu-field-sm">
-                  <input id="mcp-srv-token" class="modal-input" type="password" placeholder="${tHtml("Bearer Token（可选）")}" value="${escapeHtml(modal.mcpTokenDraft)}" ${saving ? "disabled" : ""} />
-                </div>
-              </div>
-            `
-        }
-        <div class="mcp-btn-row">
-          <button id="mcp-srv-add-btn" class="mini-btn primary" type="button" ${saving ? "disabled" : ""}>+ ${tHtml("添加 MCP 扩展")}</button>
-        </div>
-        <div class="mcp-list-wrap">${mcpListHtml}</div>
-      </div>
-    `;
-
     const tabBodyHtml =
       activeTab === "appearance"
         ? appearanceTabHtml
@@ -11506,10 +11219,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         ? automationTabHtml
         : activeTab === "notifications"
         ? notificationsTabHtml
-        : activeTab === "computer" && !isMobile
-        ? computerTabHtml
-        : activeTab === "mcp" && !isMobile
-        ? mcpTabHtml
         : activeTab === "network"
         ? networkTabHtml
         : generalTabHtml;
@@ -20107,11 +19816,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void openWelfareModal("wins", true);
   });
 
-  document.querySelector("#topbar-computer-control-btn")?.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    void openSettingsModal("computer");
-  });
-
   document.querySelector("#topbar-refresh-btn")?.addEventListener("click", async () => {
     if (topbarRefreshing) return;
     topbarRefreshing = true;
@@ -21960,7 +21664,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       imWechatQrStatus: null,
       imWechatQrPolling: false,
       translationEngine: state.settings.translationEngine || "free",
-      translationTargetLang: state.settings.translationTargetLang || "zh-CN",
+      translationTargetLang: state.settings.translationTargetLang || "en",
       translationSecondaryLang: state.settings.translationSecondaryLang || "en",
       translationMuseUuids: [...(state.settings.translationMuseUuids ?? [])],
       broadcastChannel: (() => {

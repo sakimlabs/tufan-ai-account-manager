@@ -266,7 +266,7 @@ fn default_translation_engine() -> String {
 }
 
 fn default_translation_target_lang() -> String {
-  "zh-CN".to_string()
+  "en".to_string()
 }
 
 fn default_translation_secondary_lang() -> String {
