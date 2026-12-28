@@ -1,5 +1,4 @@
-- Accent Color fixed: accurate named colors, selecting changes the accent.
-- Removed Network & Debug section completely.
-- Bigger highlighted collapse/expand button; removed Command pill from header.
-- Dashboard full width: all 5 provider cards in one row on wide windows, premium glass cards.
-- Pause/Resume only via button; paused accounts stay paused through refresh and restore.
+- Provider dashboard: clicking Muse, ChatGPT, Gemini, Claude or DeepSeek opens only that provider dashboard with Total, Active, Paused and Need sign in counts.
+- Detailed scrollable account cards with quota, Pause, Resume, Edit and Delete actions.
+- Fully responsive on all devices and window sizes, with no horizontal scrolling.
+- Brighter, clearer text colors for better contrast.

@@ -3048,6 +3048,7 @@ let optimisticSwitching: AccountKey | null = null;
 let busy = false;
 let viewMode: "provider" | "groups" = "provider";
 let dashboardOpen = true;
+let providerDashboardId: string | null = null;
 let pausedInfoKey: { providerId: ProviderId; uuid: string } | null = null;
 let pausedInfoReturnDashboard = true;
 let mobileGroupListOpen = false;
@@ -3957,7 +3958,7 @@ function waitNextFramePainted(): Promise<void> {
 function computeDesktopOverlayShouldHide(): boolean {
   return (
     Boolean(pausedInfoKey) ||
-    (dashboardOpen && desktopTab === "chats") ||
+    ((dashboardOpen || providerDashboardId) && desktopTab === "chats") ||
     modal.kind !== "none" ||
     hasActiveExtensionModal() ||
     Boolean(findDesktopExtensionTab(desktopTab)?.hidesNativeWebview) ||
@@ -7729,6 +7730,59 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
     </main>`;
 }
 
+
+function renderProviderDashboard(state: ManagerSnapshot, providerId: string): string {
+  const prov = state.providers.find((x) => x.id === providerId && x.enabled);
+  if (!prov) return renderDashboard(state);
+  const name = localizeProviderShortName(prov);
+  const accs = state.accounts.filter((a) => a.providerId === providerId);
+  const isActive = (a: AccountRecord) =>
+    !a.paused && a.authState === "authenticated" && resolveAccountPresence(state, a).state !== "offline";
+  const active = accs.filter(isActive).length;
+  const paused = accs.filter((a) => a.paused).length;
+  const needSignIn = accs.filter((a) => !a.paused && a.authState === "logged_out").length;
+  const statusOf = (a: AccountRecord): string =>
+    a.paused ? "Paused" : a.authState === "logged_out" ? "Need sign in" : isActive(a) ? "Active" : a.authState === "authenticated" ? "Logged in" : "Unknown";
+  const cards = accs.length ? accs.map((a) => {
+    const left = typeof a.quotaPercent === "number" ? Math.max(0, Math.min(100, Math.round(a.quotaPercent)))
+      : typeof a.quotaDetail?.planUsedPercent === "number" ? Math.max(0, Math.min(100, 100 - Math.round(a.quotaDetail.planUsedPercent))) : null;
+    const used = typeof a.quotaDetail?.planUsedPercent === "number" ? Math.max(0, Math.min(100, Math.round(a.quotaDetail.planUsedPercent)))
+      : left !== null ? 100 - left : null;
+    const reset = a.quotaDetail?.planSubtext ? tBackend(a.quotaDetail.planSubtext) : "";
+    const av = resolveAccountAvatarUrl(a);
+    const key = `${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}`;
+    const openAttr = a.paused ? `data-paused-info="${key}"` : `data-dash-open="${key}"`;
+    return `<div class="pdash-card" ${openAttr} role="button" tabindex="0" title="Open ${escapeHtml(localizeAccountAlias(a.alias))}">
+      <div class="pdash-card-top">
+        <span class="pdash-avatar">${av ? `<img src="${escapeHtml(av)}" alt="" data-avatar-fallback="${escapeHtml(computeAvatarText(a))}" />` : escapeHtml(computeAvatarText(a))}</span>
+        <span class="pdash-card-name"><b>${escapeHtml(localizeAccountAlias(a.alias))}</b>
+        <span>${statusOf(a)}${used !== null ? ` · Used ${used}% · ${left}% left` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}</span></span>
+      </div>
+      <div class="pdash-bar"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="width:${used ?? 0}%"></div></div>
+      <div class="pdash-acts">
+        <button class="pdash-btn" data-provider-id="${escapeHtml(a.providerId)}" data-pause-uuid="${escapeHtml(a.uuid)}" data-pause-next="1" type="button" ${a.paused ? "disabled" : ""}>⏸ Pause</button>
+        <button class="pdash-btn" data-provider-id="${escapeHtml(a.providerId)}" data-pause-uuid="${escapeHtml(a.uuid)}" data-pause-next="0" type="button" ${a.paused ? "" : "disabled"}>▶ Resume</button>
+        <button class="pdash-btn" data-provider-id="${escapeHtml(a.providerId)}" data-rename-uuid="${escapeHtml(a.uuid)}" type="button">✎ Edit</button>
+        <button class="pdash-btn danger" data-provider-id="${escapeHtml(a.providerId)}" data-remove-uuid="${escapeHtml(a.uuid)}" type="button">🗑 Delete</button>
+      </div>
+    </div>`;
+  }).join("") : `<div class="pdash-empty">No ${escapeHtml(name)} accounts yet</div>`;
+  return `<main class="wx-stage"><div class="dash-wrap pdash-wrap">
+    <div class="pdash-hero">
+      <span class="pdash-tile">${renderProviderLogo(prov, "pdash-logo")}</span>
+      <span class="pdash-hero-text"><h1>${escapeHtml(name)} Dashboard</h1><span>Only ${escapeHtml(name)} accounts · scroll for all</span></span>
+      <button class="btn primary pdash-add" data-dashboard-add="${escapeHtml(prov.id)}" type="button">＋ Add account</button>
+    </div>
+    <div class="dash-stats">
+      <div class="dash-stat"><span class="dash-stat-num">${accs.length}</span><span class="dash-stat-label">Total accounts</span></div>
+      <div class="dash-stat"><span class="dash-stat-num">${active}</span><span class="dash-stat-label">Active accounts</span></div>
+      <div class="dash-stat"><span class="dash-stat-num">${paused}</span><span class="dash-stat-label">Paused accounts</span></div>
+      <div class="dash-stat warn"><span class="dash-stat-num">${needSignIn}</span><span class="dash-stat-label">Need sign in</span></div>
+    </div>
+    <div class="pdash-list">${cards}</div>
+  </div></main>`;
+}
+
 function renderDashboard(state: ManagerSnapshot): string {
   const providers = state.providers.filter((p) => p.enabled);
   const total = state.accounts.length;
@@ -7834,6 +7888,9 @@ function renderDesktopStageArea(
 ): string {
   if (pausedInfoKey && desktopTab === "chats") {
     return renderPausedAccountInfo(state);
+  }
+  if (providerDashboardId && desktopTab === "chats") {
+    return renderProviderDashboard(state, providerDashboardId);
   }
   if (dashboardOpen && desktopTab === "chats") {
     return renderDashboard(state);
@@ -18034,10 +18091,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       return;
     }
     pausedInfoKey = null;
-    const wasDashboardOpen = dashboardOpen;
+    const wasDashboardOpen = dashboardOpen || Boolean(providerDashboardId);
+    const wasProviderDashboardId = providerDashboardId;
     dashboardOpen = false;
+    providerDashboardId = null;
     if (modal.kind !== "none" || state.conflicts.length > 0) {
-      if (wasDashboardOpen) dashboardOpen = true;
+      providerDashboardId = wasProviderDashboardId;
+      if (wasDashboardOpen && !providerDashboardId) dashboardOpen = true;
       return;
     }
     if (wasDashboardOpen) {
@@ -18498,6 +18558,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           const pid: ProviderId = firstExt.kind === "openai_api" ? "api" : "cli";
           return { kind: "account", providerId: pid, uuid: firstExt.id, warm: true };
         }
+        if (curSnap.providers.some((p) => p.id === next && p.enabled)) return null;
         if (
           viewMode === "provider" &&
           curSnap.activeAccount?.providerId === next &&
@@ -18523,10 +18584,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       };
 
       const targetSwitch = resolveTargetSwitch();
+      const isProviderDash = isDesktop && Boolean(curSnap?.providers.some((p) => p.id === next && p.enabled));
+      const wasProviderDash = providerDashboardId === next;
       dashboardOpen = next === "all";
+      providerDashboardId = isProviderDash ? next : null;
       pausedInfoKey = null;
       if (
         next !== "all" &&
+        (!isProviderDash || wasProviderDash) &&
         chatPlatformFilter === next &&
         !needSwitchFromOtherTab &&
         !leftWasCollapsed &&
@@ -18599,7 +18664,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (pid && uuid) void openAccountSession(pid as ProviderId, uuid);
     };
     el.addEventListener("click", (ev) => {
-      if ((ev.target as HTMLElement | null)?.closest("[data-pause-uuid]")) return;
+      if ((ev.target as HTMLElement | null)?.closest("button")) return;
       open();
     });
     el.addEventListener("keydown", (ev) => {
@@ -18622,6 +18687,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (!ok) return;
       pausedInfoKey = null;
       dashboardOpen = false;
+      providerDashboardId = null;
       await openAccountSession(pid as ProviderId, uuid);
     });
   });
@@ -18651,13 +18717,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       });
       if (!ok) return;
       if (nextPaused && wasActive) {
-        dashboardOpen = true;
+        if (!providerDashboardId) dashboardOpen = true;
         render();
         syncDesktopOverlayActive();
       } else if (!nextPaused) {
         pausedInfoKey = null;
         dashboardOpen = false;
+        providerDashboardId = null;
         await openAccountSession(pid, uuid);
+      } else if (providerDashboardId) {
+        render();
+        syncDesktopOverlayActive();
       }
     });
   });
@@ -30336,6 +30406,7 @@ async function bootstrap(): Promise<void> {
   if (!isMobilePlatform(snapshot.platform)) {
     // Home dashboard is the default desktop view on startup.
     dashboardOpen = true;
+    providerDashboardId = null;
     desktopTab = "chats";
     setChatPlatformFilter("all");
   } else {
