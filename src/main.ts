@@ -9636,7 +9636,7 @@ function renderPwFieldHtml(
   return `<div class="pw-input-wrap"><input id="${escapeHtml(id)}" class="modal-input" type="${shown ? "text" : "password"}" maxlength="${max}" autocomplete="${escapeHtml(ac)}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}" ${dis} /><button class="pw-toggle-btn" data-pw-toggle="${escapeHtml(id)}" type="button" ${dis}>${tHtml(shown ? "隐藏" : "显示")}</button></div>`;
 }
 
-function renderSyncE2eeWarnHtml(): string {
+export function renderSyncE2eeWarnHtml(): string {
   return `<div class="sync-e2ee-warn-box">Important: your backup passphrase encrypts this file on your device only. It is never stored anywhere and cannot be recovered if forgotten — keep it safe.</div>`;
 }
 
@@ -10229,12 +10229,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const tabBody = `
           <div class="sync-section">
             <div class="sync-section-title">Create full backup</div>
-            <div class="modal-hint">One AES-256-GCM encrypted .maam file containing all selected accounts, their login sessions, settings, group chats and notes. Keep the passphrase safe — it cannot be recovered.</div>
+            <div class="modal-hint">How to back up: 1) Set a passphrase below. 2) Click "Create backup" and choose where to save the file. One encrypted .maam file will contain all your accounts, login sessions and settings. Keep the file and passphrase safe — the passphrase cannot be recovered.</div>
             <div class="sync-inline-row">
               ${renderPwFieldHtml("sync-file-export-pass", t("设置加密口令（至少 4 位）"), modal.fileExportPassDraft, { maxlength: 128, disabled: busyAny })}
               <button id="sync-file-export-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.fileExportBusy ? "Creating backup..." : "Create backup"}</button>
             </div>
-            ${renderSyncE2eeWarnHtml()}
             ${
               exportRes
                 ? `
@@ -10250,7 +10249,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
           <div class="sync-section">
             <div class="sync-section-title">Restore from backup</div>
-            <div class="modal-hint">Choose your backup file, then enter the same passphrase you used when creating this backup. All accounts and login sessions will be restored.</div>
+            <div class="modal-hint">How to restore: 1) Click "Choose backup file" and select your .maam backup. 2) Enter the same passphrase you used when creating this backup. 3) Click "Restore backup" — all accounts and login sessions will come back, even after reinstalling the app or on another device.</div>
             <div class="sync-ops-row">
               <button id="sync-file-pick-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>Choose backup file</button>
             </div>
