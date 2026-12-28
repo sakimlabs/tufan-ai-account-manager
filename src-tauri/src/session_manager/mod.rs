@@ -2122,7 +2122,15 @@ impl SessionManager {
             else {
               continue;
             };
-            if acc.lightweight_chat {
+            // Only skip accounts that actually use the native direct stage
+            // (they notify through that path). ChatGPT/Gemini carry a legacy
+            // lightweight_chat=true flag but now open as in-app web sessions,
+            // so they must be watched here or their replies never notify.
+            let uses_native_direct = key.provider_id.is_cue()
+              || (key.provider_id.is_xiaodou() && acc.lightweight_chat)
+              || ((key.provider_id.is_muse() || key.provider_id.is_hark())
+                && acc.lightweight_chat);
+            if uses_native_direct {
               continue;
             }
             let short_name = resolve_provider(&key.provider_id)

@@ -1531,7 +1531,7 @@ __MAAM_AUTO_APPROVE_WATCHER__
         try {
           const root = document.querySelector('main, [role="main"]') || document.body;
           if (!root) return '';
-          const sels = '[data-message-author-role="assistant"], [data-role="assistant"], [data-testid*="assistant" i], [data-message-author-role], [data-role], [data-testid="message-bubble"], [data-testid="message-text"], [data-testid*="response" i], [data-testid*="turn" i], article, [class*="markdown" i], [class*="prose" i]';
+          const sels = '[data-message-author-role="assistant"], [data-role="assistant"], [data-turn="assistant"], [data-testid*="assistant" i], [data-message-author-role], [data-role], [data-testid="message-bubble"], [data-testid="message-text"], [data-testid*="response" i], [data-testid*="turn" i], model-response, message-content, article, [class*="ds-markdown" i], [class*="font-claude" i], [class*="markdown" i], [class*="prose" i]';
           const nodes = Array.from(root.querySelectorAll(sels));
           for (let i = nodes.length - 1; i >= 0; i--) {
             const el = nodes[i];
@@ -1649,7 +1649,11 @@ __MAAM_AUTO_APPROVE_WATCHER__
           const curSnap = extractLastAssistantSnippet();
           if (state.sawBusy) {
             if (!state.busyGoneAt) state.busyGoneAt = now;
-            if (now - state.busyGoneAt >= 1200 && now - state.lastMutAt >= 900) {
+            // Busy (Stop button / streaming POST) disappearing is the strong
+            // "reply finished" signal. Do not also require DOM mutations to
+            // settle: chat pages mutate constantly (timers, quota, typing
+            // indicators), which previously suppressed the notification.
+            if (now - state.busyGoneAt >= 1200) {
               state.seq += 1;
               state.snippet = (curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session';
               state.pending = false;
@@ -1660,6 +1664,17 @@ __MAAM_AUTO_APPROVE_WATCHER__
           if (curSnap && curSnap !== state.baselineSnap && !isSameAsSent(curSnap) && now - state.sentAt >= 2000 && now - state.lastMutAt >= 1600) {
             state.seq += 1;
             state.snippet = curSnap;
+            state.pending = false;
+            stopTracking();
+            return;
+          }
+          // Fallback: some provider DOMs expose no readable assistant
+          // snippet and no Stop button. If the page changed after sending
+          // and has now settled, treat that as the reply arriving instead
+          // of silently never notifying.
+          if (now - state.sentAt >= 10000 && state.lastMutAt > state.sentAt + 800 && now - state.lastMutAt >= 3000) {
+            state.seq += 1;
+            state.snippet = (curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session';
             state.pending = false;
             stopTracking();
           }
@@ -1717,6 +1732,15 @@ __MAAM_AUTO_APPROVE_WATCHER__
           if (isExplicitSend || (compTxt && btn.querySelector('svg'))) {
             armPending(compTxt);
           }
+        } catch (_) {}
+      }, true);
+
+      document.addEventListener('submit', (e) => {
+        try {
+          const form = e.target && e.target.nodeType === 1 ? e.target : null;
+          const comp = form && form.querySelector ? form.querySelector('textarea, [contenteditable="true"], [role="textbox"]') : null;
+          const txt = comp ? readComposerText(comp) : '';
+          if (txt) armPending(txt);
         } catch (_) {}
       }, true);
 
