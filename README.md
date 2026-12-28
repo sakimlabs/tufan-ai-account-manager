@@ -6,7 +6,7 @@
 
 Manage multiple AI accounts — **Muse, ChatGPT, Gemini, Claude and DeepSeek** — in
 isolated sessions, with group chats, MCP support, and encrypted account
-backup. Published by Md. Sakim (sakimlabs).
+backup. Developed by Md. Sakim. Website: https://sakim.xyz/
 
 Platforms: **Windows, Linux, Android, macOS** (iOS is not supported).
 

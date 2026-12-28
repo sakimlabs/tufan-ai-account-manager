@@ -1,4 +1,5 @@
-- New per-account Pause / Resume: pause accounts you are not using (webview closed, no background activity), click to resume logged in.
-- Fixed backup/restore losing login sessions.
-- Home dashboard with quota used/left and click-to-fix attention list.
-- Full application responsive at any window size.
+- Accent Color fixed: accurate named colors, selecting changes the accent.
+- Removed Network & Debug section completely.
+- Bigger highlighted collapse/expand button; removed Command pill from header.
+- Dashboard full width: all 5 provider cards in one row on wide windows, premium glass cards.
+- Pause/Resume only via button; paused accounts stay paused through refresh and restore.

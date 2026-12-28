@@ -2145,7 +2145,6 @@ impl SessionManager {
     let app_for_popup_dl = app.clone();
     let pending_for_popup_dl = Arc::clone(&pending_downloads);
 
-    let proto_capture_active = self.protocol_capture.load(Ordering::SeqCst);
     #[allow(unused_mut)]
     let mut builder = tauri::webview::WebviewBuilder::new(
       webview_label,
@@ -2156,13 +2155,8 @@ impl SessionManager {
     .focused(false)
     .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
     .initialization_script(&format!(
-      "window.__maamAutoApprove = {}; window.__maamProtoCapture = {};",
+      "window.__maamAutoApprove = {};",
       if self.auto_approve.load(Ordering::SeqCst) {
-        "true"
-      } else {
-        "false"
-      },
-      if proto_capture_active {
         "true"
       } else {
         "false"
@@ -2174,7 +2168,6 @@ impl SessionManager {
     ))
     .initialization_script(BACKGROUND_RAF_INIT_JS)
     .initialization_script(crate::site_adapters::NET_HOOK_INIT_JS)
-    .initialization_script(PROTOCOL_CAPTURE_INIT_JS)
     .initialization_script(desktop_bridge_js.to_string())
     .initialization_script(external_links_script);
 

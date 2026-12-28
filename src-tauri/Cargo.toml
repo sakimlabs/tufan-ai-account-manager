@@ -1,7 +1,11 @@
 [package]
 name = "tufan-ai-account-manager"
-version = "1.1.8"
+version = "1.1.9"
 edition = "2021"
+authors = ["Md. Sakim"]
+description = "Manage multiple AI provider accounts in isolated sessions"
+homepage = "https://sakim.xyz/"
+license = "Apache-2.0"
 rust-version = "1.85"
 
 [lib]

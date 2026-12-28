@@ -92,8 +92,6 @@ import type {
   DesktopControlProgressPayload,
   DesktopPermissionStatus,
   DesktopQueueStatus,
-  DiagnosticPreview,
-  DiagnosticSubmitResult,
   DirectChatTopic,
   DirectUploadAttachment,
   DownloadNoticeEvent,
@@ -528,7 +526,7 @@ async function refreshProxyHealth(providerId: ProviderId): Promise<void> {
 
 const ICON_PROXY_STATUS = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M2.3 8h11.4"/><path d="M8 2a8.6 8.6 0 0 1 2.4 6A8.6 8.6 0 0 1 8 14a8.6 8.6 0 0 1-2.4-6A8.6 8.6 0 0 1 8 2z"/></svg>`;
 
-type SettingsTab = "general" | "appearance" | "automation" | "broadcast" | "notifications" | "computer" | "mcp" | "gateway" | "integrations" | "network";
+type SettingsTab = "about" | "general" | "appearance" | "automation" | "broadcast" | "notifications" | "computer" | "mcp" | "gateway" | "integrations";
 
 const BROADCAST_PROMPT_STORAGE_KEY = "tufan_broadcast_prompt";
 const BROADCAST_CHANNEL_STORAGE_KEY = "tufan_broadcast_channel";
@@ -719,11 +717,6 @@ type ModalMode =
       minimizeToTray: boolean;
       preventSleep: boolean;
       telemetryEnabled: boolean;
-      diagSummary: string;
-      diagPreview?: DiagnosticPreview | null;
-      diagBusy?: boolean;
-      diagResult?: DiagnosticSubmitResult | null;
-      diagError?: string | null;
       globalShortcut: string;
       autoApprove: boolean;
       isolateSameProxyKeepAlive: boolean;
@@ -2540,6 +2533,7 @@ const ICON_CHEVRON_DOWN = `<svg width="12" height="12" viewBox="0 0 24 24" fill=
 const ICON_CHEVRON_RIGHT = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
 // TODO(rename): set to the owner's repository URL once it exists.
 const PROJECT_GITHUB_URL = "https://github.com/sakimlabs/tufan-ai-account-manager";
+const PROJECT_WEBSITE_URL = "https://sakim.xyz/";
 const ICON_WIN_MIN = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="6" x2="10" y2="6"/></svg>`;
 const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7" rx="0.8"/></svg>`;
 const ICON_WIN_CLOSE = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>`;
@@ -2827,13 +2821,13 @@ applyTheme();
 
 const APPEARANCE_STORAGE_KEY = "maam_appearance_v1";
 const ACCENT_PRESETS: Array<{ label: string; color: string }> = [
-  { label: "紫罗兰", color: "#6d28d9" },
-  { label: "科技蓝", color: "#2563eb" },
-  { label: "青碧", color: "#0891b2" },
-  { label: "翠绿", color: "#10b981" },
-  { label: "暖橙", color: "#f97316" },
-  { label: "霓虹粉", color: "#ec4899" },
-  { label: "极简灰", color: "#64748b" },
+  { label: "Violet", color: "#6d28d9" },
+  { label: "Tech Blue", color: "#2563eb" },
+  { label: "Teal", color: "#0891b2" },
+  { label: "Emerald", color: "#10b981" },
+  { label: "Warm Orange", color: "#f97316" },
+  { label: "Neon Pink", color: "#ec4899" },
+  { label: "Minimal Gray", color: "#64748b" },
 ];
 
 const DEFAULT_APPEARANCE: AppearanceConfig = {
@@ -3507,7 +3501,7 @@ function applyDesktopSidebarDom(animate = false): void {
   });
   shell.querySelectorAll<HTMLElement>("[data-toggle-desktop-pane='list']").forEach((btn) => {
     const visible = desktopSidebarLayout.listVisible;
-    const label = visible ? t("收起左侧列表") : t("展开左侧列表");
+    const label = visible ? "Collapse" : "Expand";
     btn.classList.toggle("active", visible);
     btn.setAttribute("aria-expanded", String(visible));
     btn.setAttribute("aria-label", label);
@@ -6169,8 +6163,6 @@ function renderDesktopSplitSocialListCol(
 }
 
 function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
-  const isMac = state.platform === "macos";
-  const kbdText = isMac ? "⌘K" : "Ctrl K";
   const syncInd = getCloudSyncIndicator(state);
   const winControls = renderWindowsCaptionControls(state.platform);
 
@@ -6210,10 +6202,6 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
       </div>
       <div class="glass-topbar-right">
         <button id="topbar-refresh-btn" class="glass-icon-pill ${topbarRefreshing ? "spinning" : ""}" title="Refresh" aria-label="Refresh" type="button" ${topbarRefreshing ? "disabled" : ""}>${ICON_REFRESH}</button>
-        <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("打开快速命令与搜索")}" type="button">
-          <span>${tHtml("命令")}</span>
-          <span class="glass-cmd-kbd">${kbdText}</span>
-        </button>
         <div class="glass-seg-pill" data-lg-lens="theme-seg" role="group" aria-label="${tHtml("主题切换")}">
           <button class="glass-seg-btn icon-pill ${themeMode === "light" ? "active" : ""}" data-appearance-theme="light" title="${tHtml("白天")}" type="button">${ICON_THEME_LIGHT}</button>
           <button class="glass-seg-btn icon-pill ${themeMode === "dark" ? "active" : ""}" data-appearance-theme="dark" title="${tHtml("夜晚")}" type="button">${ICON_THEME_DARK}</button>
@@ -10544,7 +10532,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       { id: "appearance", label: t("外观") },
       { id: "automation", label: t("智能与保活") },
       { id: "notifications", label: t("消息提醒") },
-      { id: "network" as const, label: t("网络与诊断") },
+      { id: "about", label: "About" },
     ];
     const requestedTab = modal.tab;
     const activeTab: SettingsTab = settingsTabs.some((tb) => tb.id === requestedTab)
@@ -10838,54 +10826,6 @@ ${!isMobile ? `
       </div>
     `;
 
-    const networkTabHtml = `
-      ${!isMobile ? `
-      <div class="setting-field">
-        <label class="setting-row" for="modal-proto-capture-checkbox">
-          <span class="setting-label">${tHtml("协议接口抓包诊断（调试授权弹窗与上传）")}</span>
-          <input id="modal-proto-capture-checkbox" class="setting-checkbox" type="checkbox" ${state.protocolCaptureEnabled ? "checked" : ""} ${saving ? "disabled" : ""} />
-        </label>
-        <div class="setting-field-head">
-          <span class="modal-hint">${tHtml("开启后在右侧账号页面触发一次「允许/拒绝」或图片上传，再点击导出（自动脱敏 Cookie 与密钥）。")}</span>
-          <button id="modal-export-proto-capture-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("导出抓包")}</button>
-        </div>
-      </div>
-      ` : ""}
-      <div class="setting-field">
-        <div class="setting-field-head">
-          <span class="modal-desc">${tHtml("一键收集并上报脱敏日志")}</span>
-        </div>
-        <div class="modal-hint" style="margin-bottom:6px;">${tHtml("遇到闪退、掉线或报错时可手动收集运行日志；已自动剥离 Cookie、Token、密钥、邮箱、手机号与本机用户名，决不会自动上传。")}</div>
-        <input id="modal-diag-summary-input" class="modal-input" maxlength="300" placeholder="${tHtml("补充遇到的问题简述（选填，例如：macOS 切号闪退 / 群聊报 TLS 错误）")}" value="${escapeHtml(modal.diagSummary)}" ${saving || modal.diagBusy ? "disabled" : ""} />
-        <div class="preset-chips" style="margin-top:8px;">
-          <button id="modal-diag-preview-btn" class="btn mini-test-btn" type="button" ${saving || modal.diagBusy ? "disabled" : ""}>${modal.diagBusy ? tHtml("生成中...") : tHtml("预览脱敏日志")}</button>
-          <button id="modal-diag-export-btn" class="btn mini-test-btn" type="button" ${saving || modal.diagBusy ? "disabled" : ""}>${tHtml("导出本地日志")}</button>
-        </div>
-        ${modal.diagError ? `<div class="update-error-box" style="margin-top:8px;" role="alert">${escapeHtml(tBackend(modal.diagError))}</div>` : ""}
-        ${
-          modal.diagResult
-            ? `<div class="diag-result-box">
-                <div>
-                  ${modal.diagResult.reportId ? `<span>${tHtml("工单号：")}</span><code class="mono">${escapeHtml(modal.diagResult.reportId)}</code>` : ""}
-                  <div class="modal-hint" style="margin-top:2px;">${escapeHtml(tBackend(modal.diagResult.message))}</div>
-                </div>
-                ${modal.diagResult.reportId ? `<button id="modal-diag-copy-id-btn" class="btn mini-test-btn" type="button">${tHtml("复制工单号")}</button>` : ""}
-              </div>`
-            : ""
-        }
-        ${
-          modal.diagPreview
-            ? `<div class="diag-preview-box">
-                <div class="modal-hint">${tHtml("环境摘要（已脱敏）")}</div>
-                <pre class="diag-preview-pre">${escapeHtml(JSON.stringify(modal.diagPreview.meta, null, 2))}</pre>
-                <div class="modal-hint" style="margin-top:6px;">${tHtml("脱敏日志预览（{0} 行 · {1} KB）", modal.diagPreview.logLines, Math.max(0.1, Number((modal.diagPreview.byteSize / 1024).toFixed(1))))}</div>
-                <pre class="diag-preview-pre">${escapeHtml(modal.diagPreview.logsPreview || "(empty)")}</pre>
-              </div>`
-            : ""
-        }
-      </div>
-    `;
-
     const appearanceTabHtml = `
       <div class="appearance-section">
         <div class="appearance-row-head">
@@ -10909,12 +10849,13 @@ ${!isMobile ? `
           <div class="appearance-sub">${tHtml("仅作用于按钮、气泡与选中状态，不改变背景画布")}</div>
         </div>
         <div class="appearance-swatches">
-          ${ACCENT_PRESETS.map(
-            (p) =>
-              `<button class="appearance-swatch ${appearanceConfig.accent.toLowerCase() === p.color.toLowerCase() ? "active" : ""}" style="background:${p.color};" title="${escapeHtml(t(p.label))}" data-appearance-accent="${p.color}" type="button">${appearanceConfig.accent.toLowerCase() === p.color.toLowerCase() ? "✓" : ""}</button>`
-          ).join("")}
-          <label class="appearance-custom-color-label" title="${tHtml("自定义强调色")}">
-            <input id="appearance-custom-accent" class="appearance-custom-color-input" type="color" value="${escapeHtml(appearanceConfig.accent)}" />
+          ${ACCENT_PRESETS.map((p) => {
+            const selected = appearanceConfig.accent.toLowerCase() === p.color.toLowerCase();
+            return `<button class="appearance-swatch ${selected ? "active" : ""}" style="--swatch:${p.color};background-color:${p.color};" title="${escapeHtml(p.label)} (${p.color})" aria-label="${escapeHtml(p.label)}" aria-pressed="${selected ? "true" : "false"}" data-appearance-accent="${p.color}" type="button">${selected ? "✓" : ""}</button>`;
+          }).join("")}
+          <label class="appearance-custom-color-label ${ACCENT_PRESETS.some((p) => p.color.toLowerCase() === appearanceConfig.accent.toLowerCase()) ? "" : "active"}" title="Custom color (${escapeHtml(appearanceConfig.accent)})" aria-label="Custom color">
+            ${ACCENT_PRESETS.some((p) => p.color.toLowerCase() === appearanceConfig.accent.toLowerCase()) ? "" : '<span class="appearance-custom-check">✓</span>'}
+            <input id="appearance-custom-accent" class="appearance-custom-color-input" type="color" value="${escapeHtml(appearanceConfig.accent)}" aria-label="Custom color" />
           </label>
         </div>
       </div>
@@ -11021,15 +10962,26 @@ ${!isMobile ? `
       <div class="modal-hint">${tHtml("本页外观与毛玻璃选项即时生效并自动保存在本地；其余分页设置请点击右下角「保存」。")}</div>
     `;
 
+
+    const aboutTabHtml = `
+      <div class="appearance-section" style="text-align:center;padding:28px 20px;">
+        <img src="/logos/app-logo.png" alt="Tufan AI Account Manager" draggable="false" style="width:84px;height:84px;border-radius:20px;" />
+        <div style="font-size:20px;font-weight:700;margin-top:14px;">Tufan AI Account Manager</div>
+        <div class="appearance-sub" style="margin-top:6px;">Developed by Md. Sakim</div>
+        <div style="margin-top:16px;">
+          <button class="btn primary" type="button" data-open-external="${PROJECT_WEBSITE_URL}">https://sakim.xyz/</button>
+        </div>
+      </div>
+    `;
     const tabBodyHtml =
-      activeTab === "appearance"
+      activeTab === "about"
+        ? aboutTabHtml
+        : activeTab === "appearance"
         ? appearanceTabHtml
         : activeTab === "automation"
         ? automationTabHtml
         : activeTab === "notifications"
         ? notificationsTabHtml
-        : activeTab === "network"
-        ? networkTabHtml
         : generalTabHtml;
 
     const activeTabObj = settingsTabs.find((tb) => tb.id === activeTab) ?? settingsTabs[0];
@@ -16898,7 +16850,6 @@ function render(): void {
     "modal-proxy-input",
     "modal-timezone-input",
     "modal-shortcut-input",
-    "modal-diag-summary-input",
     "modal-broadcast-prompt",
     "modal-max-warm-input",
     "modal-idle-reclaim-input",
@@ -17124,8 +17075,8 @@ function render(): void {
                   ${
                     fullWidthExtStage
                       ? ""
-                      : `<button class="wx-seam-toggle-btn is-left ${desktopSidebarLayout.listVisible ? "active" : ""}" data-toggle-desktop-pane="list" title="${desktopSidebarLayout.listVisible ? tHtml("收起左侧列表") : tHtml("展开左侧列表")}" aria-label="${desktopSidebarLayout.listVisible ? tHtml("收起左侧列表") : tHtml("展开左侧列表")}" aria-expanded="${desktopSidebarLayout.listVisible ? "true" : "false"}" type="button">
-                           <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
+                      : `<button class="wx-seam-toggle-btn is-left ${desktopSidebarLayout.listVisible ? "active" : ""}" data-toggle-desktop-pane="list" title="${desktopSidebarLayout.listVisible ? "Collapse" : "Expand"}" aria-label="${desktopSidebarLayout.listVisible ? "Collapse" : "Expand"}" aria-expanded="${desktopSidebarLayout.listVisible ? "true" : "false"}" type="button">
+                           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
                          </button>`
                   }
                 </div>`
@@ -18447,12 +18398,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (target === "split" || target === "rail") {
         setDesktopSocialSwitchMode(target);
       }
-    });
-  });
-
-  document.querySelector("#glass-cmd-palette-btn")?.addEventListener("click", () => {
-    void setModal({ kind: "command-palette", query: "" }).then(() => {
-      document.querySelector<HTMLInputElement>("#cmd-palette-input")?.focus();
     });
   });
 
@@ -21433,11 +21378,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       minimizeToTray: state.settings.minimizeToTray,
       preventSleep: Boolean(state.settings.preventSleep),
       telemetryEnabled: state.settings.telemetryEnabled ?? false,
-      diagSummary: "",
-      diagPreview: null,
-      diagBusy: false,
-      diagResult: null,
-      diagError: null,
       globalShortcut: state.settings.globalShortcut,
       autoApprove: Boolean(state.settings.autoApprove),
       isolateSameProxyKeepAlive: Boolean(state.settings.isolateSameProxyKeepAlive),
@@ -24912,96 +24852,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   });
 
-  document.querySelector<HTMLInputElement>("#modal-diag-summary-input")?.addEventListener("input", (ev) => {
-    if (modal.kind === "settings") {
-      modal.diagSummary = (ev.currentTarget as HTMLInputElement).value;
-    }
-  });
-
-  document.querySelector("#modal-diag-preview-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "settings" || modal.saving || modal.diagBusy) return;
-    modal.diagBusy = true;
-    modal.diagError = null;
-    render();
-    try {
-      const preview = await invoke<DiagnosticPreview>("build_diagnostic_preview");
-      if (modal.kind === "settings") {
-        modal.diagPreview = preview;
-      }
-    } catch (err) {
-      if (modal.kind === "settings") {
-        modal.diagError = String(err);
-      }
-    } finally {
-      if (modal.kind === "settings") {
-        modal.diagBusy = false;
-        render();
-      }
-    }
-  });
-
-  document.querySelector("#modal-diag-submit-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "settings" || modal.saving || modal.diagBusy) return;
-    const summaryText = modal.diagSummary.trim();
-    modal.diagBusy = true;
-    modal.diagError = null;
-    render();
-    try {
-      const res = await invoke<DiagnosticSubmitResult>("submit_diagnostic_report", {
-        summary: summaryText ? summaryText : null,
-      });
-      if (modal.kind === "settings") {
-        modal.diagResult = res;
-      }
-    } catch (err) {
-      if (modal.kind === "settings") {
-        modal.diagError = String(err);
-      }
-    } finally {
-      if (modal.kind === "settings") {
-        modal.diagBusy = false;
-        render();
-      }
-    }
-  });
-
-  document.querySelector("#modal-diag-export-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "settings" || modal.saving || modal.diagBusy) return;
-    const summaryText = modal.diagSummary.trim();
-    modal.diagBusy = true;
-    modal.diagError = null;
-    render();
-    try {
-      const res = await invoke<DiagnosticSubmitResult>("export_diagnostic_bundle", {
-        summary: summaryText ? summaryText : null,
-      });
-      if (modal.kind === "settings") {
-        modal.diagResult = res;
-      }
-    } catch (err) {
-      if (modal.kind === "settings") {
-        modal.diagError = String(err);
-      }
-    } finally {
-      if (modal.kind === "settings") {
-        modal.diagBusy = false;
-        render();
-      }
-    }
-  });
-
-  document.querySelector("#modal-diag-copy-id-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "settings" || !modal.diagResult?.reportId) return;
-    try {
-      await navigator.clipboard.writeText(modal.diagResult.reportId);
-      if (snapshot) {
-        snapshot.notice = `${t("已复制工单号")}: ${modal.diagResult.reportId}`;
-        render();
-      }
-    } catch {
-    }
-  });
-
   document.querySelector<HTMLInputElement>("#modal-auto-approve-checkbox")?.addEventListener("change", (ev) => {
     if (modal.kind === "settings") {
       modal.autoApprove = (ev.currentTarget as HTMLInputElement).checked;
@@ -25420,40 +25270,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   bindImChannelEvents();
-
-  document.querySelector<HTMLInputElement>("#modal-proto-capture-checkbox")?.addEventListener("change", async (ev) => {
-    const enabled = (ev.currentTarget as HTMLInputElement).checked;
-    await callCommand("set_protocol_capture_enabled", { enabled });
-  });
-  document.querySelector("#modal-export-proto-capture-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "settings" || modal.saving) return;
-    trackFeature("diag.protocol_capture");
-    modal.saving = true;
-    modal.error = undefined;
-    render();
-    try {
-      const res = await invoke<{
-        filename: string;
-        savedPath: string | null;
-        appDataPath: string;
-        entryCount: number;
-        scriptHintCount: number;
-      }>("export_protocol_capture");
-      if (snapshot) {
-        snapshot.notice = t("已导出抓包（{0} 条请求/帧，{1} 条脚本线索）：{2}", res.entryCount, res.scriptHintCount, res.savedPath || res.appDataPath);
-      }
-      await setModal({ kind: "none" });
-    } catch (err) {
-      if (modal.kind === "settings") {
-        modal.error = String(err);
-      }
-    } finally {
-      if (modal.kind === "settings") {
-        modal.saving = false;
-        render();
-      }
-    }
-  });
 
   document.querySelector<HTMLInputElement>("#modal-max-warm-input")?.addEventListener("input", (ev) => {
     if (modal.kind === "settings") {
@@ -29061,9 +28877,28 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (/^#[0-9a-fA-F]{6}$/.test(val)) {
       updateAppearanceConfig({ accent: val }, false);
       document.querySelectorAll<HTMLElement>("[data-appearance-accent]").forEach((el) => {
-        el.classList.remove("active");
-        el.textContent = "";
+        const match = (el.dataset.appearanceAccent || "").toLowerCase() === val.toLowerCase();
+        el.classList.toggle("active", match);
+        el.setAttribute("aria-pressed", match ? "true" : "false");
+        el.textContent = match ? "✓" : "";
       });
+      const customLabel = document.querySelector<HTMLElement>(".appearance-custom-color-label");
+      if (customLabel) {
+        const isPreset = Array.from(document.querySelectorAll<HTMLElement>("[data-appearance-accent]")).some(
+          (el) => (el.dataset.appearanceAccent || "").toLowerCase() === val.toLowerCase()
+        );
+        customLabel.classList.toggle("active", !isPreset);
+        customLabel.title = `Custom color (${val})`;
+        let check = customLabel.querySelector<HTMLElement>(".appearance-custom-check");
+        if (!isPreset && !check) {
+          check = document.createElement("span");
+          check.className = "appearance-custom-check";
+          check.textContent = "✓";
+          customLabel.prepend(check);
+        } else if (isPreset && check) {
+          check.remove();
+        }
+      }
     }
   });
   document.querySelectorAll<HTMLButtonElement>("[data-appearance-density]").forEach((btn) => {
