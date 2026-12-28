@@ -10250,6 +10250,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
           <div class="sync-section">
             <div class="sync-section-title">Restore from backup</div>
+            <div class="modal-hint">Choose your backup file, then enter the same passphrase you used when creating this backup. All accounts and login sessions will be restored.</div>
             <div class="sync-ops-row">
               <button id="sync-file-pick-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>Choose backup file</button>
             </div>
