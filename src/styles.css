@@ -19757,3 +19757,12 @@ img,svg,video{max-width:100%}
 :root[data-theme="light"] .update-version-pill.latest{background:#dbeafe;color:#1d4ed8}
 :root[data-theme="light"] .settings-tab-body::-webkit-scrollbar-thumb{background:rgba(100,116,139,.45)}
 :root[data-theme="light"] .settings-tab-body::-webkit-scrollbar-thumb:hover{background:rgba(71,85,105,.65)}
+
+/* App version: Home dashboard (under Active now) + Settings About */
+.dash-status-col{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.dash-status-col .dash-pill{margin-left:0}
+.dash-version{font-size:12.5px;font-weight:600;color:var(--wx-text-sub,#c4cedd);white-space:nowrap}
+.about-version{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:99px;border:1px solid rgba(147,197,253,.45);background:rgba(37,99,235,.16);color:var(--wx-text,#f5f7fa);font-size:13px;font-weight:700}
+:root[data-theme="light"] .dash-version{color:#475569}
+:root[data-theme="light"] .about-version{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+@container (max-width:600px){.dash-status-col{margin-left:0;align-items:flex-start}}
