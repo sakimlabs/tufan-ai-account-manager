@@ -55,6 +55,8 @@ const APP_COMMANDS: &[&str] = &[
   "batch_remove_accounts",
   "reorder_accounts",
   "batch_set_account_group",
+  "set_account_paused",
+  "batch_set_account_paused",
   "rename_account_group",
   "reorder_providers",
   "reorder_group_chats",

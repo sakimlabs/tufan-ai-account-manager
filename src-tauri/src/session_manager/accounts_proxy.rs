@@ -338,6 +338,7 @@ impl SessionManager {
         cue_agents: Vec::new(),
         active_cue_agent_uid: None,
         video_quota_cooldown_until_ms: None,
+      paused: false,
       };
       if new_record.proxy_pool_id.is_some() {
         if let Ok(Some(eff)) = Self::resolve_account_effective_proxy(&locked.store, &new_record) {
@@ -3537,6 +3538,102 @@ impl SessionManager {
       return Err(err);
     }
     self.mark_store_dirty();
+    Ok(Self::snapshot_from_locked(&locked))
+  }
+
+  /// Pause/resume accounts. Pausing unloads the native webview (freeing
+  /// RAM) and excludes the account from quota sync, keepalive and prewarm;
+  /// session cookies and the profile directory are left untouched, so
+  /// resuming (or simply opening the account) restores the logged-in page.
+  pub async fn set_accounts_paused(
+    &self,
+    app: &AppHandle,
+    account_keys: &[AccountKey],
+    paused: bool,
+  ) -> Result<ManagerSnapshot, String> {
+    if account_keys.is_empty() {
+      return Err("Select at least one account".to_string());
+    }
+    let key_set: HashSet<(ProviderId, String)> = account_keys
+      .iter()
+      .filter_map(|k| normalize_uuid(&k.uuid).map(|u| (k.provider_id.clone(), u)))
+      .collect();
+    if key_set.is_empty() {
+      return Err("No valid account selected".to_string());
+    }
+    let mut locked = self.inner.lock().await;
+    let previous = locked.store.accounts.clone();
+    let mut changed = false;
+    let mut matched = 0usize;
+    for acc in &mut locked.store.accounts {
+      if key_set.contains(&(acc.provider_id.clone(), acc.uuid.clone())) {
+        matched += 1;
+        if acc.paused != paused {
+          acc.paused = paused;
+          changed = true;
+        }
+      }
+    }
+    if matched == 0 {
+      return Err("Account not found".to_string());
+    }
+    if changed {
+      if let Err(err) = locked.persist_metadata() {
+        locked.store.accounts = previous;
+        return Err(err);
+      }
+      self.mark_store_dirty();
+    }
+    if paused {
+      #[cfg(desktop)]
+      {
+        let keys: Vec<AccountKey> = key_set
+          .iter()
+          .map(|(provider_id, uuid)| AccountKey {
+            provider_id: provider_id.clone(),
+            uuid: uuid.clone(),
+          })
+          .collect();
+        let mut layout_dirty = false;
+        for key in &keys {
+          if let Some(entry) = locked.warm_pool.remove(key) {
+            Self::close_warm_entry(app, entry);
+            layout_dirty = true;
+          }
+          locked.prewarm_failed.remove(key);
+          locked
+            .desktop_extra_webviews
+            .retain(|(ek, ..)| ek != key);
+          if locked
+            .active_slot
+            .as_ref()
+            .is_some_and(|slot| &slot.account_key == key)
+          {
+            locked.active_slot = None;
+            self.active_view_id.store(0, Ordering::SeqCst);
+            layout_dirty = true;
+          }
+        }
+        if layout_dirty {
+          self.sync_visible_extra_view_ids(&locked);
+          Self::apply_desktop_layout_locked(app, &locked);
+        }
+      }
+      #[cfg(not(desktop))]
+      {
+        let _ = app;
+        if locked
+          .active_slot
+          .as_ref()
+          .is_some_and(|slot| {
+            key_set.contains(&(slot.account_key.provider_id.clone(), slot.account_key.uuid.clone()))
+          })
+        {
+          locked.active_slot = None;
+          self.active_view_id.store(0, Ordering::SeqCst);
+        }
+      }
+    }
     Ok(Self::snapshot_from_locked(&locked))
   }
 

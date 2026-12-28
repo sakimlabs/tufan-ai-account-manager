@@ -30,6 +30,7 @@
       cue_agents: Vec::new(),
       active_cue_agent_uid: None,
       video_quota_cooldown_until_ms: None,
+      paused: false,
     }
   }
 

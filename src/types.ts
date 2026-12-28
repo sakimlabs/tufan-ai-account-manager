@@ -473,6 +473,7 @@ export interface AccountRecord {
   cueAgents?: CueAgentProfile[];
   activeCueAgentUid?: string | null;
   videoQuotaCooldownUntilMs?: number | null;
+  paused?: boolean;
 }
 
 export interface ConflictItem {

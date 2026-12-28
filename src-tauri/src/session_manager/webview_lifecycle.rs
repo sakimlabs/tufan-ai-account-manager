@@ -483,6 +483,21 @@ impl SessionManager {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
     let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
     let key = AccountKey { provider_id, uuid };
+    // Opening a paused account resumes it.
+    {
+      let mut locked = self.inner.lock().await;
+      let mut changed = false;
+      for acc in &mut locked.store.accounts {
+        if acc.provider_id == key.provider_id && acc.uuid == key.uuid && acc.paused {
+          acc.paused = false;
+          changed = true;
+        }
+      }
+      if changed {
+        let _ = locked.persist_metadata();
+        self.mark_store_dirty();
+      }
+    }
     self.switch_account_internal(app, key, false).await
   }
 
@@ -619,7 +634,7 @@ impl SessionManager {
           .store
           .accounts
           .iter()
-          .filter(|a| a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated)
+          .filter(|a| a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated && !a.paused)
           .map(|a| a.uuid.clone())
           .collect();
         let lws = locked
@@ -628,6 +643,7 @@ impl SessionManager {
           .iter()
           .filter(|a| {
             a.auth_state == AuthState::Authenticated
+              && !a.paused
               && a.lightweight_chat
               && (a.provider_id.is_hark()
                 || a.provider_id.is_muse()
@@ -693,11 +709,22 @@ impl SessionManager {
         }
         let active_key = locked.active_slot.as_ref().map(|s| s.account_key.clone());
         let auto_approve = locked.store.settings.auto_approve;
+        let paused_keys: HashSet<AccountKey> = locked
+          .store
+          .accounts
+          .iter()
+          .filter(|a| a.paused)
+          .map(|a| AccountKey {
+            provider_id: a.provider_id.clone(),
+            uuid: a.uuid.clone(),
+          })
+          .collect();
         locked
           .warm_pool
           .iter()
           .filter(|(k, entry)| {
-            (force || !entry.suspended.load(Ordering::SeqCst))
+            !paused_keys.contains(*k)
+              && (force || !entry.suspended.load(Ordering::SeqCst))
               && (force || !isolate_same_proxy || active_key.as_ref() == Some(*k))
           })
           .map(|(k, v)| {
@@ -3541,6 +3568,14 @@ impl SessionManager {
       if locked.store.pending_cleanup.contains(&key) {
         return Err("账号资料正在清理".to_string());
       }
+      if locked
+        .store
+        .accounts
+        .iter()
+        .any(|a| a.provider_id == key.provider_id && a.uuid == key.uuid && a.paused)
+      {
+        return Ok(None);
+      }
       if !allow_evict_for_group
         && !ignore_proxy_conflict
         && locked.store.settings.isolate_same_proxy_keep_alive
@@ -3769,14 +3804,14 @@ impl SessionManager {
             .accounts
             .iter()
             .filter(is_eligible_cold)
-            .find(|a| a.auth_state == AuthState::Authenticated && a.provider_id == locked.selected_provider_id)
+            .find(|a| a.auth_state == AuthState::Authenticated && !a.paused && a.provider_id == locked.selected_provider_id)
             .or_else(|| {
               locked
                 .store
                 .accounts
                 .iter()
                 .filter(is_eligible_cold)
-                .find(|a| a.auth_state == AuthState::Authenticated)
+                .find(|a| a.auth_state == AuthState::Authenticated && !a.paused)
             })
             .or_else(|| {
               locked

@@ -173,6 +173,38 @@ async fn batch_set_account_group(
 }
 
 #[tauri::command]
+async fn set_account_paused(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  provider_id: String,
+  uuid: String,
+  paused: bool,
+) -> Result<ManagerSnapshot, String> {
+  let pid = providers::ProviderId::parse(&provider_id)
+    .ok_or_else(|| "Invalid provider".to_string())?;
+  mgr
+    .set_accounts_paused(
+      &app,
+      &[storage::AccountKey {
+        provider_id: pid,
+        uuid,
+      }],
+      paused,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn batch_set_account_paused(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  account_keys: Vec<storage::AccountKey>,
+  paused: bool,
+) -> Result<ManagerSnapshot, String> {
+  mgr.set_accounts_paused(&app, &account_keys, paused).await
+}
+
+#[tauri::command]
 async fn rename_account_group(
   mgr: State<'_, Arc<SessionManager>>,
   old_name: String,
@@ -4745,6 +4777,8 @@ pub fn run() {
       batch_remove_accounts,
       reorder_accounts,
       batch_set_account_group,
+      set_account_paused,
+      batch_set_account_paused,
       rename_account_group,
       reorder_providers,
       reorder_group_chats,

@@ -990,6 +990,9 @@ impl SessionManager {
           {
             existing.avatar_url = incoming.avatar_url;
           }
+          if force_cookie_restore {
+            existing.paused = incoming.paused;
+          }
           if incoming.lightweight_chat
             && !existing.provider_id.is_dot()
             && !existing.provider_id.is_gemini()

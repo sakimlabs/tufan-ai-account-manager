@@ -2649,6 +2649,7 @@ mod tests {
         cue_agents: Vec::new(),
         active_cue_agent_uid: None,
         video_quota_cooldown_until_ms: None,
+      paused: false,
       }],
       account_cookies: cookies,
       dot_oauth_credentials: BTreeMap::new(),

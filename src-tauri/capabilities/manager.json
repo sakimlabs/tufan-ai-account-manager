@@ -63,6 +63,8 @@
     "allow-batch-remove-accounts",
     "allow-reorder-accounts",
     "allow-batch-set-account-group",
+    "allow-set-account-paused",
+    "allow-batch-set-account-paused",
     "allow-rename-account-group",
     "allow-reorder-providers",
     "allow-reorder-group-chats",

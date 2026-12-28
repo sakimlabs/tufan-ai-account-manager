@@ -19307,3 +19307,14 @@ html[data-theme="dark"] .pool-warn-hint {
   .wx-desktop>.inline-modal .settings-modal-card,
   .wx-desktop>.inline-modal .settings-modal-card.is-two-col{height:calc(100dvh - 16px);max-height:calc(100dvh - 16px)}
 }
+
+/* Per-account Pause/Resume */
+.wx-presence-dot.paused{background:#6b7280}
+.dash-dot.paused{background:#6b7280}
+.paused-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:99px;background:rgba(107,114,128,.22);border:1px solid rgba(156,163,175,.45);color:#cbd5e1;font-size:10px;font-weight:700;letter-spacing:.3px;white-space:nowrap;flex:none}
+.wx-pause-btn{display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:8px;border:1px solid rgba(156,163,175,.35);background:transparent;color:inherit;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none}
+.wx-pause-btn:hover{border-color:rgba(125,211,252,.7);color:#7dd3fc}
+.wx-pause-btn.is-resume{border-color:rgba(52,211,153,.55);color:#34d399}
+.wx-chat-row.is-paused .wx-chat-avatar,.wx-contact-row.is-paused .wx-contact-avatar{filter:grayscale(.8);opacity:.65}
+.wx-chat-row.is-paused .wx-chat-name,.wx-contact-row.is-paused .wx-contact-name{opacity:.75}
+@media (max-width:560px){.wx-pause-btn{padding:3px 6px;font-size:10px}}

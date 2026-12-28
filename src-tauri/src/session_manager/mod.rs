@@ -4626,6 +4626,7 @@ impl SessionManager {
         .filter(|a| {
           a.provider_id.is_gemini()
             && a.auth_state == AuthState::Authenticated
+            && !a.paused
             && !crate::protocol_gemini::is_keepalive_paused(&a.uuid)
         })
         .filter_map(|a| {

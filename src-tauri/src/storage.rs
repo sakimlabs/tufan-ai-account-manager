@@ -1093,6 +1093,10 @@ pub struct AccountRecord {
   pub active_cue_agent_uid: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub video_quota_cooldown_until_ms: Option<u64>,
+  /// User-paused: webview unloaded, no quota sync/keepalive/prewarm.
+  /// Session cookies/profile are untouched; opening the account resumes it.
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub paused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1154,6 +1158,10 @@ pub struct GroupMemberRole {
 
 fn is_zero_u64(v: &u64) -> bool {
   *v == 0
+}
+
+fn is_false(v: &bool) -> bool {
+  !*v
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -2348,6 +2356,10 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         .or_else(|| item_obj.get("group_name"))
         .and_then(|v| v.as_str())
         .and_then(normalize_account_group_name);
+      let paused = item_obj
+        .get("paused")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
       let video_quota_cooldown_until_ms = item_obj
         .get("videoQuotaCooldownUntilMs")
         .or_else(|| item_obj.get("video_quota_cooldown_until_ms"))
@@ -2382,6 +2394,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         cue_agents,
         active_cue_agent_uid,
         video_quota_cooldown_until_ms,
+        paused,
       });
     }
   }

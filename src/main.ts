@@ -4342,7 +4342,7 @@ function toggleDesktopCollapsedGroup(groupKey: string): void {
   saveStringSetStorage(DESKTOP_COLLAPSED_GROUPS_KEY, desktopCollapsedGroups);
 }
 
-type AccountPresenceState = "online" | "low" | "limited" | "offline" | "unknown";
+type AccountPresenceState = "online" | "low" | "limited" | "offline" | "unknown" | "paused";
 
 function isCustomProviderId(providerId: string): boolean {
   return providerId.startsWith("custom-");
@@ -4356,6 +4356,9 @@ function resolveAccountPresence(
   label: string;
   resetText: string;
 } {
+  if (acc.paused) {
+    return { state: "paused", label: "Paused", resetText: "" };
+  }
   const pageError = findAccountPageError(state, acc);
   if (isCustomProviderId(acc.providerId)) {
     if (pageError) {
@@ -4418,6 +4421,9 @@ function renderPresencePip(presence: { state: AccountPresenceState; label: strin
   if (presence.state === "offline") {
     return `<span class="wx-presence-dot offline" title="${escapeHtml(title)}">!</span>`;
   }
+  if (presence.state === "paused") {
+    return `<span class="wx-presence-dot paused" title="Paused"></span>`;
+  }
   if (presence.state === "low") {
     return `<span class="wx-presence-dot low" title="${escapeHtml(title)}"></span>`;
   }
@@ -4425,6 +4431,17 @@ function renderPresencePip(presence: { state: AccountPresenceState; label: strin
     return `<span class="wx-presence-dot online" title="${escapeHtml(title)}"></span>`;
   }
   return `<span class="wx-presence-dot unknown" title="${escapeHtml(title)}"></span>`;
+}
+
+function renderPauseBadgeHtml(acc: AccountRecord): string {
+  return acc.paused
+    ? `<span class="paused-badge" title="Paused — session kept, click account to resume">Paused</span>`
+    : "";
+}
+
+function renderPauseToggleBtn(acc: AccountRecord, cls = ""): string {
+  const paused = Boolean(acc.paused);
+  return `<button class="wx-pause-btn ${paused ? "is-resume" : ""} ${cls}" data-provider-id="${escapeHtml(acc.providerId)}" data-pause-uuid="${escapeHtml(acc.uuid)}" data-pause-next="${paused ? "0" : "1"}" title="${paused ? "Resume account" : "Pause account (unload session, keep login)"}" type="button">${paused ? "▶ Resume" : "⏸ Pause"}</button>`;
 }
 
 type SidebarQuotaTone = "normal" | "extra" | "low" | "limited";
@@ -6563,6 +6580,8 @@ function renderChatMultiSelectBar(
           <option value="proxy_error">${tHtml("状态异常")}</option>
           <option value="ungrouped">${tHtml("未分组")}</option>
         </select>
+        <button id="chat-batch-pause-btn" class="wx-batch-btn" type="button" ${selectedCount === 0 || chatMultiSelectDeleting ? "disabled" : ""}>⏸ Pause</button>
+        <button id="chat-batch-resume-btn" class="wx-batch-btn" type="button" ${selectedCount === 0 || chatMultiSelectDeleting ? "disabled" : ""}>▶ Resume</button>
         <button id="chat-batch-group-btn" class="wx-batch-btn" type="button" ${selectedCount === 0 || chatMultiSelectDeleting ? "disabled" : ""}>${tHtml("分组")}</button>
         <button id="chat-batch-delete-btn" class="wx-batch-btn danger" type="button" ${selectedCount === 0 || chatMultiSelectDeleting ? "disabled" : ""}>${tHtml("删除")}</button>
         <button id="chat-batch-exit-btn" class="wx-batch-btn" type="button" title="${tHtml("退出多选")}" aria-label="${tHtml("退出多选")}" ${dis}>${tHtml("完成")} ✕</button>
@@ -6719,7 +6738,9 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
     const pinned = desktopPinnedIds.has(id);
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
-    if (pageErrInfo.isProxyError) {
+    if (acc.paused) {
+      preview = "Paused — click to resume";
+    } else if (pageErrInfo.isProxyError) {
       preview = tBackend(pageErrInfo.text);
     } else if (presence.state === "offline") {
       preview = pageErrInfo.text ? tBackend(pageErrInfo.text) : t("登录态失效，请重登");
@@ -6757,7 +6778,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
       timeMs,
       activityMs,
       html: `
-        <div class="wx-chat-row ${active ? "active" : ""} ${switching ? "switching" : ""} ${pinned ? "pinned" : ""} ${isSelected ? "is-selected" : ""} ${presence.state === "limited" ? "is-limited" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? "1" : "0"}" ${canDragChatRow(pinned) ? `draggable="true"` : ""}>
+        <div class="wx-chat-row ${active ? "active" : ""} ${switching ? "switching" : ""} ${pinned ? "pinned" : ""} ${isSelected ? "is-selected" : ""} ${presence.state === "limited" ? "is-limited" : ""} ${acc.paused ? "is-paused" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? "1" : "0"}" ${canDragChatRow(pinned) ? `draggable="true"` : ""}>
           <button class="wx-row-select-check ${isSelected ? "checked" : ""}" data-chat-select-key="${escapeHtml(selKey)}" type="button" title="${tHtml("选择账号")}" aria-label="${tHtml("选择账号")}" aria-pressed="${isSelected}"></button>
           ${(() => {
             const av = resolveAccountAvatarUrl(acc);
@@ -6773,13 +6794,13 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
               <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
-              ${proxyWarnBadgeHtml}${ipRiskBadgeHtml}
+              ${renderPauseBadgeHtml(acc)}${proxyWarnBadgeHtml}${ipRiskBadgeHtml}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${presence.state === "limited" || pageErrInfo.isProxyError ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
               <span class="wx-chat-sub-ops">
-                <button class="edit-account-btn wx-chat-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
+                ${renderPauseToggleBtn(acc)}<button class="edit-account-btn wx-chat-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
                 <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
                 <button class="wx-chat-del-btn ${presence.state === "offline" ? "always-show" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除该账号")}" type="button">${ICON_TRASH}</button>
               </span>
@@ -6978,7 +6999,7 @@ function renderDesktopContactsTab(
           usesNativeDirectStage(acc) ? t("⚡协议") : t("网页"),
         ].filter(Boolean);
         return `
-          <div class="wx-contact-row account-row ${active ? "active" : ""} ${switching ? "switching" : ""} ${presence.state === "limited" ? "is-limited" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" ${allowReorder ? `draggable="true"` : ""}>
+          <div class="wx-contact-row account-row ${active ? "active" : ""} ${switching ? "switching" : ""} ${presence.state === "limited" ? "is-limited" : ""} ${acc.paused ? "is-paused" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" ${allowReorder ? `draggable="true"` : ""}>
             ${(() => {
               const av = resolveAccountAvatarUrl(acc);
               return `<div class="wx-contact-avatar ${av ? "has-photo" : ""} ${isAlertSub ? "warn" : ""}">
@@ -6988,7 +7009,7 @@ function renderDesktopContactsTab(
             })()}
             <div class="wx-contact-meta">
               <div class="wx-contact-name-row">
-                <span class="wx-contact-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+                <span class="wx-contact-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>${renderPauseBadgeHtml(acc)}
               </div>
               <div class="wx-contact-sub ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(subParts.join(" · ") || t("点击打开会话"))}</div>
               ${renderSidebarQuotaStrip(acc, sidebarQuota)}
@@ -7000,7 +7021,7 @@ function renderDesktopContactsTab(
                   <button class="reorder-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-move-uuid="${escapeHtml(acc.uuid)}" data-move-dir="down" title="${tHtml("下移")}" aria-label="${tHtml("下移")}" type="button" ${aIdx === totalLen - 1 ? "disabled" : ""}>▼</button>
                 </div>
               ` : ""}
-              <button class="wx-row-op-btn edit-account-btn wx-contact-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
+              ${renderPauseToggleBtn(acc)}<button class="wx-row-op-btn edit-account-btn wx-contact-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
               <button class="wx-row-op-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除")}" type="button">${ICON_TRASH}</button>
             </div>
           </div>
@@ -7654,10 +7675,11 @@ function renderDesktopLeftStageSplitBtn(): string {
 function renderDashboard(state: ManagerSnapshot): string {
   const providers = state.providers.filter((p) => p.enabled);
   const total = state.accounts.length;
-  const loggedIn = state.accounts.filter((a) => a.authState === "authenticated").length;
-  const loggedOut = state.accounts.filter((a) => a.authState === "logged_out").length;
+  const loggedIn = state.accounts.filter((a) => !a.paused && a.authState === "authenticated").length;
+  const loggedOut = state.accounts.filter((a) => !a.paused && a.authState === "logged_out").length;
+  const pausedCount = state.accounts.filter((a) => a.paused).length;
   const isActive = (a: AccountRecord) =>
-    a.authState === "authenticated" && resolveAccountPresence(state, a).state !== "offline";
+    !a.paused && a.authState === "authenticated" && resolveAccountPresence(state, a).state !== "offline";
   const active = state.accounts.filter(isActive).length;
   // quotaPercent = % REMAINING; quotaDetail.planUsedPercent = % USED.
   const usedPctOf = (a: AccountRecord): number | null =>
@@ -7680,7 +7702,9 @@ function renderDashboard(state: ManagerSnapshot): string {
       <span class="dash-bar"><span class="dash-bar-fill${used >= 85 ? " warn" : ""}" style="width:${used}%"></span></span>`;
   };
   const statusOf = (a: AccountRecord): { text: string; cls: string } =>
-    a.authState === "logged_out"
+    a.paused
+      ? { text: "Paused", cls: "paused" }
+      : a.authState === "logged_out"
       ? { text: "Logged out", cls: "out" }
       : isActive(a)
         ? { text: "Active", cls: "ok" }
@@ -7693,7 +7717,7 @@ function renderDashboard(state: ManagerSnapshot): string {
   };
   const issues = state.accounts.filter((a) => {
     const used = usedPctOf(a);
-    return a.authState === "logged_out" || (used !== null && used >= 85);
+    return !a.paused && (a.authState === "logged_out" || (used !== null && used >= 85));
   });
   const attn = issues.length
     ? `<div class="dash-attn"><h4>⚠ Needs attention — click to fix</h4>${issues
@@ -7710,9 +7734,10 @@ function renderDashboard(state: ManagerSnapshot): string {
   const cards = providers
     .map((p) => {
       const accs = state.accounts.filter((a) => a.providerId === p.id);
-      const ok = accs.filter((a) => a.authState === "authenticated").length;
+      const ok = accs.filter((a) => !a.paused && a.authState === "authenticated").length;
       const act = accs.filter(isActive).length;
-      const out = accs.filter((a) => a.authState === "logged_out").length;
+      const out = accs.filter((a) => !a.paused && a.authState === "logged_out").length;
+      const pau = accs.filter((a) => a.paused).length;
       const rows = accs.length
         ? accs
             .map((a) => {
@@ -7734,7 +7759,7 @@ function renderDashboard(state: ManagerSnapshot): string {
             </button>
             <span class="dash-badge">${accs.length} account${accs.length === 1 ? "" : "s"}</span>
           </div>
-          <div class="dash-card-sub">${ok} logged in · ${act} active · ${out} logged out</div>
+          <div class="dash-card-sub">${ok} logged in · ${act} active · ${out} logged out${pau ? ` · ${pau} paused` : ""}</div>
           <div class="dash-acc-list">${rows}</div>
           <button class="dash-card-add" data-dashboard-add="${escapeHtml(p.id)}" type="button">+ Add account</button>
         </div>`;
@@ -7748,7 +7773,7 @@ function renderDashboard(state: ManagerSnapshot): string {
             <span><h1 class="dash-title">Tufan AI Account Manager</h1>
             <span class="dash-subtitle">Dashboard · All your AI accounts at a glance</span></span>
           </div>
-          <span class="dash-pill">● ${active} active now</span>
+          <span class="dash-pill">● ${active} active now${pausedCount ? ` · ⏸ ${pausedCount} paused` : ""}</span>
         </div>
         <div class="dash-stats">
           <div class="dash-stat"><span class="dash-stat-num g">${loggedIn}</span><span class="dash-stat-label">Logged in</span></div>
@@ -13119,7 +13144,9 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
     const sidebarQuota = buildSidebarQuotaSummary(acc, presence, quotaState);
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
-    if (presence.state === "offline") {
+    if (acc.paused) {
+      preview = "Paused — tap to resume";
+    } else if (presence.state === "offline") {
       preview = pageError ? tBackend(pageError) : t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastMsg) {
       preview = t("已限额{0}", presence.resetText ? ` · ${presence.resetText}` : "");
@@ -13156,7 +13183,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       timeMs: latestDirectTs || acc.createdAtMs,
       activityMs,
       html: `
-        <div class="wx-chat-row wx-mob-chat-row ${active ? "active" : ""} ${pinned ? "pinned" : ""} ${isSelected ? "is-selected" : ""} ${switching ? "switching" : ""} ${presence.state === "limited" ? "is-limited" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? "1" : "0"}">
+        <div class="wx-chat-row wx-mob-chat-row ${active ? "active" : ""} ${pinned ? "pinned" : ""} ${isSelected ? "is-selected" : ""} ${switching ? "switching" : ""} ${presence.state === "limited" ? "is-limited" : ""} ${acc.paused ? "is-paused" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? "1" : "0"}">
           <button class="wx-row-select-check ${isSelected ? "checked" : ""}" data-chat-select-key="${escapeHtml(selKey)}" type="button" title="${tHtml("选择账号")}" aria-label="${tHtml("选择账号")}" aria-pressed="${isSelected}"></button>
           ${(() => {
             const av = resolveAccountAvatarUrl(acc);
@@ -13171,13 +13198,13 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
               <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
+              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>${renderPauseBadgeHtml(acc)}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
               <span class="wx-chat-sub-ops">
-                <button class="edit-account-btn wx-chat-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
+                ${renderPauseToggleBtn(acc)}<button class="edit-account-btn wx-chat-edit-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("编辑")}" type="button">${ICON_EDIT}<span>${tHtml("编辑")}</span></button>
                 <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
                 ${
                   presence.state === "offline"
@@ -18536,6 +18563,63 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         void openAccountSession(pid as ProviderId, uuid);
       }
     });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-pause-uuid]").forEach((btn) => {
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const uuid = btn.dataset.pauseUuid;
+      const pid = resolveElementProviderId(btn, provider.id);
+      if (!uuid) return;
+      const nextPaused = btn.dataset.pauseNext === "1";
+      const wasActive =
+        state.activeAccount?.providerId === pid && state.activeAccount?.uuid === uuid;
+      const ok = await callCommand("set_account_paused", {
+        providerId: pid,
+        uuid,
+        paused: nextPaused,
+      });
+      if (!ok) return;
+      if (nextPaused && wasActive) {
+        dashboardOpen = true;
+        render();
+        syncDesktopOverlayActive();
+      } else if (!nextPaused) {
+        await openAccountSession(pid, uuid);
+      }
+    });
+  });
+
+  const batchSetPaused = async (paused: boolean) => {
+    if (chatMultiSelectDeleting || chatSelectedAccountKeys.size === 0) return;
+    const accountKeys = Array.from(chatSelectedAccountKeys)
+      .map((k) => {
+        const sep = k.indexOf(":");
+        if (sep <= 0) return null;
+        return { providerId: k.slice(0, sep) as ProviderId, uuid: k.slice(sep + 1) };
+      })
+      .filter((v): v is { providerId: ProviderId; uuid: string } => Boolean(v));
+    if (accountKeys.length === 0) return;
+    const activeWasPaused =
+      paused &&
+      state.activeAccount &&
+      accountKeys.some(
+        (k) => k.providerId === state.activeAccount?.providerId && k.uuid === state.activeAccount?.uuid
+      );
+    const ok = await callCommand("batch_set_account_paused", { accountKeys, paused });
+    if (!ok) return;
+    exitChatMultiSelectMode();
+    if (activeWasPaused) {
+      dashboardOpen = true;
+      syncDesktopOverlayActive();
+    }
+    rerenderPreservingScroll();
+  };
+  document.querySelector("#chat-batch-pause-btn")?.addEventListener("click", () => {
+    void batchSetPaused(true);
+  });
+  document.querySelector("#chat-batch-resume-btn")?.addEventListener("click", () => {
+    void batchSetPaused(false);
   });
 
   document.querySelectorAll<HTMLElement>("[data-dashboard-add]").forEach((btn) => {
@@ -24349,7 +24433,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         return;
       }
       const acc = state.accounts.find((a) => a.providerId === targetPid && a.uuid === uuid);
-      if (!acc || acc.lightweightChat) return;
+      if (!acc || acc.lightweightChat || acc.paused) return;
       const isActive =
         state.activeAccount?.providerId === targetPid && state.activeAccount?.uuid === uuid;
       const isWarm = state.warmAccounts.some(
@@ -24367,7 +24451,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
     row.addEventListener("click", async (ev) => {
       if (
-        (ev.target as HTMLElement | null)?.closest(".reorder-stack, .mob-drag-handle, [data-desktop-pin-id], .wx-row-select-check") ||
+        (ev.target as HTMLElement | null)?.closest(".reorder-stack, .mob-drag-handle, [data-desktop-pin-id], .wx-row-select-check, [data-pause-uuid]") ||
         Date.now() < suppressMobileRowClickUntilMs
       ) {
         return;

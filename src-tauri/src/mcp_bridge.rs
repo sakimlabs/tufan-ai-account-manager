@@ -2566,6 +2566,7 @@ mod tests {
       cue_agents: vec![],
       active_cue_agent_uid: None,
       video_quota_cooldown_until_ms: None,
+      paused: false,
     };
     let clean = sanitize_account_for_mcp(&acc, "Muse");
     let raw = clean.to_string().to_lowercase();
