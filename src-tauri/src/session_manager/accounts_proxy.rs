@@ -2295,7 +2295,18 @@ impl SessionManager {
 
     let result = async {
       platform::verify_desktop_profile_binding(&webview, uuid, &profile_dir).await?;
-      platform::read_windows_cookie_specs(&webview, allowed_hosts).await
+      // A cold-spawned WebView2 profile can report zero cookies before its
+      // cookie store finishes loading from disk; retry briefly instead of
+      // exporting a backup with no login session.
+      let mut specs = platform::read_windows_cookie_specs(&webview, allowed_hosts.clone()).await?;
+      for _ in 0..4 {
+        if !specs.is_empty() {
+          break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        specs = platform::read_windows_cookie_specs(&webview, allowed_hosts.clone()).await?;
+      }
+      Ok(specs)
     }
     .await;
 

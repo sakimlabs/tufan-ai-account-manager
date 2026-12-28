@@ -1,7 +1,6 @@
+- Fixed backup restore: accounts now come back logged in — no need to sign in again after restore.
+- Backup creation now verifies login sessions are saved and warns instead of creating a backup without them.
+- Backup & Restore is clean and simple, with a step-by-step guideline inside; removed Cloud sync and LAN transfer.
+- Fixed ChatGPT icon, visible Edit buttons, and the topbar refresh button.
+- Removed Contacts and Notes from the topbar.
 - Fixed in-app update download (ACL permission error).
-- DeepSeek section added; official icons for Muse, ChatGPT, Gemini, Claude and DeepSeek.
-- New clear app icon.
-- Removed Translation & Agent Accounts, Desktop Control and MCP Extensions.
-- Removed Import Cookie from Add account; account Edit button now visible and functional.
-- Fixed selection toolbar colors, notification/tray branding and global hotkey registration error.
-- Backup and Restore are now separate buttons with save-location and file-picker dialogs.

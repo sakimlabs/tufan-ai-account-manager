@@ -7,7 +7,15 @@ fn should_accept_incoming_sync_cookie(
   incoming_ts: u64,
   blocked_by_active_login: bool,
   has_local_cached_cookies: bool,
+  force_restore: bool,
 ) -> bool {
+  // A manual backup restore is an explicit user action: the backup's login
+  // session must be applied even when timestamps/auth state would make an
+  // automatic sync skip it (e.g. restoring onto the same install, or after
+  // the local session expired and was marked logged out with a newer ts).
+  if force_restore {
+    return true;
+  }
   if blocked_by_active_login || !incoming_authenticated {
     return false;
   }
@@ -335,6 +343,8 @@ impl SessionManager {
       }
       let key_str = format!("{}:{}", acc.provider_id.as_str(), acc.uuid);
       let mut cookie_specs: Vec<platform::ImportedCookieSpec> = Vec::new();
+      #[allow(unused_mut)]
+      let mut cookie_read_error: Option<String> = None;
 
       #[cfg(target_os = "macos")]
       {
@@ -370,7 +380,7 @@ impl SessionManager {
           }
         }
         if cookie_specs.is_empty() {
-          if let Ok(list) = self
+          match self
             .read_windows_cookie_specs_for_hosts_with_spawn(
               app,
               &key,
@@ -379,7 +389,8 @@ impl SessionManager {
             )
             .await
           {
-            cookie_specs = list;
+            Ok(list) => cookie_specs = list,
+            Err(err) => cookie_read_error = Some(err),
           }
         }
       }
@@ -420,11 +431,12 @@ impl SessionManager {
           provider_id: acc.provider_id.clone(),
           uuid: acc.uuid.clone(),
         };
-        if let Ok(list) = self
+        match self
           .read_linux_cookie_specs_for_hosts(app, &key, spec.cookie_hosts())
           .await
         {
-          cookie_specs = list;
+          Ok(list) => cookie_specs = list,
+          Err(err) => cookie_read_error = Some(err),
         }
       }
 
@@ -454,6 +466,21 @@ impl SessionManager {
       }
       if has_account_auth {
         cookie_account_count += 1;
+      } else if acc.auth_state == AuthState::Authenticated {
+        // Never silently produce a backup that restores logged out: if an
+        // account that is signed in yields no session cookies, stop and say
+        // so instead of writing a useless backup file.
+        let label = if acc.alias.trim().is_empty() {
+          spec.info.name.clone()
+        } else {
+          format!("{} ({})", acc.alias.trim(), spec.info.name)
+        };
+        let detail = cookie_read_error
+          .map(|err| format!(" ({err})"))
+          .unwrap_or_default();
+        return Err(format!(
+          "Backup stopped: could not read the login session for {label}{detail}. Open that account once, make sure it is logged in, then create the backup again."
+        ));
       }
     }
 
@@ -510,6 +537,7 @@ impl SessionManager {
     payload: crate::sync_bundle::SyncBundlePayload,
     include_proxy: bool,
     include_full_config: bool,
+    force_cookie_restore: bool,
   ) -> Result<ImportSyncBundleResponse, String> {
     let include_proxy = include_proxy || include_full_config;
     let mut added_accounts = 0usize;
@@ -818,6 +846,11 @@ impl SessionManager {
             && active_login_guard_ms.is_some_and(|login_ts| {
               incoming.auth_updated_at_ms == 0 || incoming.auth_updated_at_ms < login_ts
             });
+          let incoming_has_session = payload
+            .account_cookies
+            .get(&incoming_key_str)
+            .is_some_and(|list| !list.is_empty())
+            || payload.dot_oauth_credentials.contains_key(&incoming_key_str);
           let accept_cookie = should_accept_incoming_sync_cookie(
             existing.auth_state,
             existing.auth_updated_at_ms,
@@ -825,6 +858,7 @@ impl SessionManager {
             incoming.auth_updated_at_ms,
             blocked_by_active_login,
             has_local_cached_cookies,
+            force_cookie_restore && incoming_has_session,
           );
           if accept_cookie {
             accepted_cookie_ts.insert(
@@ -1695,10 +1729,10 @@ impl SessionManager {
             && a.auth_updated_at_ms >= incoming_ts
         })
       };
-      if skip_due_to_newer_local_auth {
+      if !force_cookie_restore && skip_due_to_newer_local_auth {
         continue;
       }
-      if was_authenticated_before_sync.contains(&key) {
+      if !force_cookie_restore && was_authenticated_before_sync.contains(&key) {
         let hosts = spec.cookie_hosts();
         let incoming_hdr = Self::build_cookie_header_for_hosts(&specs, &hosts);
         let cached_hdr = {
@@ -1877,8 +1911,10 @@ impl SessionManager {
           .iter_mut()
           .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)
         {
-          target.auth_state =
-            if target.provider_id.is_custom() || was_authenticated_before_sync.contains(key) {
+          target.auth_state = if target.provider_id.is_custom()
+            || force_cookie_restore
+            || was_authenticated_before_sync.contains(key)
+          {
               AuthState::Authenticated
             } else {
               AuthState::Unknown
@@ -1959,7 +1995,11 @@ impl SessionManager {
       let mgr = Arc::clone(self);
       let app_bg = app.clone();
       let bg_keys = refreshed_keys;
-      let prev_auth_keys = was_authenticated_before_sync;
+      let prev_auth_keys = if force_cookie_restore {
+        HashSet::new()
+      } else {
+        was_authenticated_before_sync
+      };
       tauri::async_runtime::spawn(async move {
         let sem = Arc::new(tokio::sync::Semaphore::new(4));
         let mut handles = Vec::with_capacity(bg_keys.len());
@@ -2138,7 +2178,7 @@ impl SessionManager {
   ) -> Result<ImportSyncBundleResponse, String> {
     let payload = Self::decrypt_sync_bundle_async(bundle_json, passphrase).await?;
     self
-      .apply_sync_bundle(app, payload, include_proxy, include_full_config)
+      .apply_sync_bundle(app, payload, include_proxy, include_full_config, true)
       .await
   }
 
@@ -2278,7 +2318,7 @@ impl SessionManager {
       let resp = crate::sync_bundle::fetch_relay_drop(app, &target).await?;
       let payload = crate::sync_bundle::decrypt_relay_drop(&resp, &target.key)?;
       return self
-        .apply_sync_bundle(app, payload, include_proxy, include_full_config)
+        .apply_sync_bundle(app, payload, include_proxy, include_full_config, true)
         .await;
     }
     let (ip, port, pass) = crate::sync_bundle::parse_lan_target(&address, &passphrase)?;
@@ -2289,7 +2329,7 @@ impl SessionManager {
     let encrypted = crate::sync_bundle::fetch_lan_sync_bundle(ip, port, &pass).await?;
     let payload = Self::decrypt_sync_bundle_async(encrypted, pass).await?;
     self
-      .apply_sync_bundle(app, payload, include_proxy, include_full_config)
+      .apply_sync_bundle(app, payload, include_proxy, include_full_config, true)
       .await
   }
 
@@ -2477,7 +2517,7 @@ impl SessionManager {
       )
       .await;
     self
-      .apply_sync_bundle(app, payload, include_proxy, include_full_config)
+      .apply_sync_bundle(app, payload, include_proxy, include_full_config, true)
       .await
   }
 
@@ -3065,6 +3105,7 @@ impl SessionManager {
         payload,
         cfg.auto_include_proxy,
         cfg.auto_include_full_config,
+        false,
       )
       .await
     {
@@ -3231,6 +3272,7 @@ impl SessionManager {
                       remote_payload,
                       cfg.auto_include_proxy,
                       cfg.auto_include_full_config,
+                      false,
                     )
                     .await
                     .is_ok()
@@ -5478,6 +5520,7 @@ mod tests {
       true,
       1000,
       false,
+      false,
       false
     ));
     // Missing timestamps with local cached cookies must NOT re-import.
@@ -5487,7 +5530,8 @@ mod tests {
       true,
       0,
       false,
-      true
+      true,
+      false
     ));
     // Newer timestamp IS accepted, but live already-authenticated view must NOT reload.
     assert!(should_accept_incoming_sync_cookie(
@@ -5496,7 +5540,8 @@ mod tests {
       true,
       2000,
       false,
-      true
+      true,
+      false
     ));
     assert!(!should_reload_live_view_after_cookie_sync(true, true, false));
     // Logged-out account with newer timestamp IS accepted and reloads its live view.
@@ -5506,10 +5551,31 @@ mod tests {
       true,
       2000,
       false,
-      true
+      true,
+      false
     ));
     assert!(should_reload_live_view_after_cookie_sync(false, true, false));
     assert!(!should_reload_live_view_after_cookie_sync(false, true, true));
+    // Manual restore forces acceptance even with equal/older timestamps,
+    // logged-out local state, or an incoming record not marked authenticated.
+    assert!(should_accept_incoming_sync_cookie(
+      AuthState::Authenticated,
+      2000,
+      false,
+      1000,
+      true,
+      true,
+      true
+    ));
+    assert!(should_accept_incoming_sync_cookie(
+      AuthState::LoggedOut,
+      2000,
+      true,
+      1000,
+      false,
+      false,
+      true
+    ));
     // Active login guard always blocks overwrite.
     assert!(!should_accept_incoming_sync_cookie(
       AuthState::Unknown,
@@ -5517,6 +5583,7 @@ mod tests {
       true,
       2000,
       true,
+      false,
       false
     ));
   }

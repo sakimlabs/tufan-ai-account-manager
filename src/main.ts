@@ -10237,7 +10237,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             ${
               exportRes
                 ? `
-              <div class="modal-hint">${tHtml("已加密 {0} 个账号（{1} 个含 Cookie）。{2}", exportRes.accountCount, exportRes.cookieAccountCount, exportRes.savedPath ? `<br/>${tHtml("已保存：")}<code>${escapeHtml(exportRes.savedPath)}</code>` : "")}</div>
+              <div class="modal-hint">Backup created: ${exportRes.accountCount} account(s), ${exportRes.cookieAccountCount} with login session saved.${exportRes.cookieAccountCount < exportRes.accountCount ? " Accounts without a saved session were not logged in and will need login after restore." : ""}${exportRes.savedPath ? `<br/>Saved to: <code>${escapeHtml(exportRes.savedPath)}</code>` : ""}</div>
               <div class="sync-ops-row">
                 ${exportRes.downloadId != null ? `<button id="sync-file-reveal-btn" class="mini-btn" type="button">${tHtml("打开文件位置")}</button>` : ""}
                 ${!exportRes.savedPath ? `<button id="sync-file-download-btn" class="mini-btn" type="button">${tHtml("保存 .maam 文件")}</button>` : ""}
