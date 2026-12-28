@@ -3050,7 +3050,7 @@ let modalReturnStack: ModalMode[] = [];
 let optimisticSwitching: AccountKey | null = null;
 let busy = false;
 let viewMode: "provider" | "groups" = "provider";
-let dashboardOpen = false;
+let dashboardOpen = true;
 let mobileGroupListOpen = false;
 type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
@@ -3957,6 +3957,7 @@ function waitNextFramePainted(): Promise<void> {
 
 function computeDesktopOverlayShouldHide(): boolean {
   return (
+    (dashboardOpen && desktopTab === "chats") ||
     modal.kind !== "none" ||
     hasActiveExtensionModal() ||
     Boolean(findDesktopExtensionTab(desktopTab)?.hidesNativeWebview) ||
@@ -17975,8 +17976,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   };
 
   const openAccountSession = async (targetPid: ProviderId, uuid: string) => {
+    const wasDashboardOpen = dashboardOpen;
     dashboardOpen = false;
-    if (modal.kind !== "none" || state.conflicts.length > 0) return;
+    if (modal.kind !== "none" || state.conflicts.length > 0) {
+      if (wasDashboardOpen) dashboardOpen = true;
+      return;
+    }
+    if (wasDashboardOpen) {
+      // Paint the account stage, then un-hide the native webview over it.
+      render();
+      syncDesktopOverlayActive();
+    }
     clearUnreadForTarget(unreadKeyForAccount(targetPid, uuid));
     touchChatActivity(
       targetPid === "api" || targetPid === "cli"
@@ -30267,7 +30277,16 @@ async function bootstrap(): Promise<void> {
       });
     }
   }
+  if (!isMobilePlatform(snapshot.platform)) {
+    // Home dashboard is the default desktop view on startup.
+    dashboardOpen = true;
+    desktopTab = "chats";
+    setChatPlatformFilter("all");
+  } else {
+    dashboardOpen = false;
+  }
   render();
+  syncDesktopOverlayActive();
   (window as unknown as { __maamAppMounted?: boolean }).__maamAppMounted = true;
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
