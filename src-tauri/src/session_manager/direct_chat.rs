@@ -311,9 +311,10 @@ impl SessionManager {
     outcome
   }
   pub(super) fn uses_native_direct_stage(acc: &AccountRecord) -> bool {
+    // ChatGPT (dot) and Gemini open as isolated in-app web sessions so
+    // sign-up/sign-in happens inside the app (owner decision 2026-12-28);
+    // stored OAuth/cookie credentials are kept for quota/backup.
     acc.provider_id.is_cue()
-      || acc.provider_id.is_dot()
-      || acc.provider_id.is_gemini()
       || (acc.provider_id.is_xiaodou() && (!cfg!(desktop) || acc.lightweight_chat))
       || (acc.auth_state == AuthState::Authenticated
         && (acc.provider_id.is_hark() || acc.provider_id.is_muse())

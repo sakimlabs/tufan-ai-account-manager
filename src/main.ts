@@ -6562,7 +6562,7 @@ function renderChatMultiSelectBar(
         </select>
         <button id="chat-batch-group-btn" class="wx-batch-btn" type="button" ${selectedCount === 0 || chatMultiSelectDeleting ? "disabled" : ""}>${tHtml("分组")}</button>
         <button id="chat-batch-delete-btn" class="wx-batch-btn danger" type="button" ${selectedCount === 0 || chatMultiSelectDeleting ? "disabled" : ""}>${tHtml("删除")}</button>
-        <button id="chat-batch-exit-btn" class="wx-batch-close" type="button" title="${tHtml("退出多选")}" aria-label="${tHtml("退出多选")}" ${dis}>×</button>
+        <button id="chat-batch-exit-btn" class="wx-batch-btn" type="button" title="${tHtml("退出多选")}" aria-label="${tHtml("退出多选")}" ${dis}>${tHtml("完成")} ✕</button>
       </div>
     </div>
   `;
@@ -7568,7 +7568,7 @@ function renderDesktopDetailDrawer(
             <span class="wx-brand-tag">${escapeHtml(prov ? localizeProviderShortName(prov) : acc.providerId)}</span>
           </div>
           ${accountEmail ? `<div class="wx-drawer-kv"><span>${tHtml("账号邮箱")}</span><strong title="${escapeHtml(accountEmail)}">${escapeHtml(accountEmail)}</strong></div>` : ""}
-          <div class="wx-drawer-kv"><span>${tHtml("运行模式")}</span><strong>${acc.providerId === "cue" || acc.providerId === "dot" || acc.providerId === "gemini" ? t("⚡ 纯原生协议") : lightweight ? t("⚡ 轻量原生协议") : t("网页隔离模式")}</strong></div>
+          <div class="wx-drawer-kv"><span>${tHtml("运行模式")}</span><strong>${acc.providerId === "cue" ? t("⚡ 纯原生协议") : lightweight ? t("⚡ 轻量原生协议") : t("网页隔离模式")}</strong></div>
           <div class="wx-drawer-kv"><span>${tHtml("账号状态")}</span><strong class="${presence.state === "offline" || presence.state === "limited" ? "text-warn" : ""}" title="${escapeHtml(`${presence.label}${presence.resetText ? ` (${presence.resetText})` : ""}`)}">${escapeHtml(presence.label)}${presence.resetText ? ` (${escapeHtml(presence.resetText)})` : ""}</strong></div>
           ${isAccountVideoCooled(acc) && acc.videoQuotaCooldownUntilMs ? `<div class="wx-drawer-kv"><span>${tHtml("视频额度状态")}</span><strong class="text-warn">${escapeHtml(t("冷却至 {0}", formatVideoCooldownUntil(acc.videoQuotaCooldownUntilMs)))}</strong></div>` : ""}
           ${cookieExp ? `<div class="wx-drawer-kv"><span>Cookie</span><strong class="${cookieExp.tone === "critical" || cookieExp.tone === "expired" ? "text-warn" : ""}" title="${escapeHtml(cookieExp.tooltip)}">${escapeHtml(cookieExp.shortText)}</strong></div>` : ""}
@@ -7617,20 +7617,6 @@ function renderDesktopDetailDrawer(
           ${
             acc.providerId === "xiaodou"
               ? `<button id="xiaodou-logout-btn" class="wx-drawer-btn danger" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("退出当前账号")}</button>`
-              : ""
-          }
-          ${
-            acc.providerId === "dot"
-              ? `<button id="dot-browser-login-btn" class="wx-drawer-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重新授权登录")}</button>
-                 <button id="dot-toggle-paste-btn" class="wx-drawer-btn" type="button">${tHtml("粘贴回调 / Token")}</button>
-                 <button id="dot-logout-btn" class="wx-drawer-btn danger" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("退出当前账号")}</button>`
-              : ""
-          }
-          ${
-            acc.providerId === "gemini"
-              ? `<button id="gemini-open-browser-btn" class="wx-drawer-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("在外部浏览器打开")}</button>
-                 <button id="gemini-toggle-paste-btn" class="wx-drawer-btn" type="button">${tHtml("导入 / 更新 Cookie")}</button>
-                 <button id="gemini-logout-btn" class="wx-drawer-btn danger" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("退出当前账号")}</button>`
               : ""
           }
           <button class="wx-drawer-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button>
@@ -13620,7 +13606,9 @@ function renderDesktopControlFloatingBar(): string {
 
 function usesNativeDirectStage(acc: AccountRecord | undefined): boolean {
   if (!acc) return false;
-  if (acc.providerId === "cue" || acc.providerId === "dot" || acc.providerId === "gemini") return true;
+  // ChatGPT/Gemini open as isolated in-app web sessions (sign in inside
+  // the app); only Cue uses the native direct stage.
+  if (acc.providerId === "cue") return true;
   if (acc.providerId === "xiaodou") {
     return Boolean(acc.lightweightChat) || isMobilePlatform(snapshot?.platform);
   }
@@ -14629,117 +14617,6 @@ function renderNativeDirectStageCard(
                 ? `<button id="gemini-logout-btn" class="btn danger-outline" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("退出")}</button>`
                 : "",
     });
-  }
-
-  if (isGemini) {
-    const isWaiting = state.geminiBrowserWaitingUuid === acc.uuid;
-    const isMobile = isMobilePlatform(state.platform);
-    const geminiManualBoxHtml =
-      geminiShowCookiePaste || isMobile
-        ? `
-          <div class="cue-token-box">
-            <div class="cue-token-head">
-              <span>${tHtml("导入 Cookie（需含 __Secure-1PSID / __Secure-1PSIDTS）")}</span>
-              ${!isMobile ? `<button id="gemini-toggle-paste-btn" class="mini-link-btn" type="button">${tHtml("收起")}</button>` : ""}
-            </div>
-            <textarea id="gemini-cookie-input" class="modal-textarea compact-cookie-textarea" rows="3" placeholder="${tHtml("粘贴 Cookie 请求头（__Secure-1PSID=...; __Secure-1PSIDTS=...）、Netscape cookies.txt 或 JSON 数组...")}" ${cueStageBusy ? "disabled" : ""}>${escapeHtml(geminiCookieDraft)}</textarea>
-            <div class="cue-stage-actions">
-              <button id="gemini-import-cookie-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("验证中...") : t("导入 Cookie 并验证")}</button>
-              ${isMobile ? `<button id="gemini-open-browser-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("在外部浏览器打开 Gemini")}</button>` : ""}
-            </div>
-          </div>
-        `
-        : "";
-    return `
-      <div class="${isModal ? "modal-card cue-stage-modal" : "stage-card cue-stage-card"}" data-gemini-uuid="${escapeHtml(acc.uuid)}">
-        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("Gemini · 原生协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
-        ${
-          isWaiting
-            ? `<div class="stage-logo-orbit"><span class="stage-orbit-ring"></span>${avatarHtml}</div>`
-            : avatarHtml
-        }
-        <div class="cue-stage-heading">
-          <div class="placeholder-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
-          ${authBadge}
-        </div>
-        <div class="placeholder-desc">
-          ${
-            isMobile
-              ? t("为防止内置 WebView 触发 Google 风控封号，Gemini 采用纯原生协议直连。请在系统浏览器登录 gemini.google.com 后导入 Cookie 接入，建议固定代理线路使用。")
-              : isWaiting
-                ? t("已在系统默认浏览器打开 Google 账号选择页，选择已登录账号进入 Gemini 后将自动回填 Cookie。")
-                : t("为防止内置 WebView 触发 Google 风控封号，Gemini 采用纯原生协议直连。点击下方按钮将在系统默认浏览器打开 Google 账号选择页，可直接选择已登录账号并自动回填 Cookie。")
-          }
-        </div>
-        ${isWaiting ? `<div class="progress-track"><div class="progress-bar"></div></div>` : ""}
-        <div class="cue-meta-rows">
-          ${effectiveProxy ? `<div class="modal-hint">${tHtml("协议代理：")}<code>${escapeHtml(effectiveProxy)}</code></div>` : ""}
-        </div>
-        ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
-        ${
-          !isMobile
-            ? `
-              <div class="cue-stage-actions">
-                ${
-                  isWaiting
-                    ? `<button id="gemini-start-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重新打开登录页")}</button>
-                       <button id="gemini-cancel-browser-login-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("取消等待")}</button>`
-                    : `<button id="gemini-start-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("正在启动登录浏览器...") : t("在外部浏览器登录 Gemini")}</button>
-                       <button id="gemini-toggle-paste-btn" class="btn" type="button">${tHtml("手动粘贴 Cookie")}</button>`
-                }
-              </div>
-              ${isWaiting && !geminiShowCookiePaste ? `<div class="cue-stage-actions"><button id="gemini-toggle-paste-btn" class="mini-link-btn" type="button">${tHtml("无法自动吸取？手动粘贴 Cookie")}</button></div>` : ""}
-            `
-            : ""
-        }
-        ${geminiManualBoxHtml}
-        <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
-      </div>
-    `;
-  }
-
-  if (isDot) {
-    const isWaiting = state.dotBrowserWaitingUuid === acc.uuid;
-    return `
-      <div class="${isModal ? "modal-card cue-stage-modal" : "stage-card cue-stage-card"}" data-dot-uuid="${escapeHtml(acc.uuid)}">
-        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("ChatGPT · Dot 协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
-        ${
-          isWaiting
-            ? `<div class="stage-logo-orbit"><span class="stage-orbit-ring"></span>${avatarHtml}</div>`
-            : avatarHtml
-        }
-        <div class="cue-stage-heading">
-          <div class="placeholder-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
-          ${authBadge}
-        </div>
-        <div class="placeholder-desc">
-          ${
-            isWaiting
-              ? t("请在打开的系统浏览器中完成 OpenAI / ChatGPT 登录授权；完成后将自动回调 localhost:1455 并接入 Dot 原生协议。")
-              : t("OpenAI 已禁止内嵌 WebView 登录；点击下方按钮将在系统浏览器完成官方 OAuth 授权并自动回传凭据（支持多号无痕登录与代理线路）。")
-          }
-        </div>
-        ${isWaiting ? `<div class="progress-track"><div class="progress-bar"></div></div>` : ""}
-        <div class="cue-meta-rows">
-          ${effectiveProxy ? `<div class="modal-hint">${tHtml("协议代理：")}<code>${escapeHtml(effectiveProxy)}</code></div>` : ""}
-        </div>
-        ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
-        <div class="cue-stage-actions">
-          ${
-            isWaiting
-              ? `<button id="dot-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重新打开浏览器")}</button>
-                 ${state.dotOauthAuthorizeUrl ? `<button id="dot-copy-oauth-url-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("复制授权链接（无痕多号）")}</button>` : ""}
-                 <button id="dot-cancel-waiting-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("取消等待")}</button>`
-              : `<button id="dot-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("正在发起授权...") : t("打开系统浏览器授权登录")}</button>
-                 <button id="dot-toggle-paste-btn" class="btn" type="button">${tHtml("手动粘贴回调 / Token")}</button>`
-          }
-          ${canSwitchWebView ? `<button class="btn" data-provider-id="${escapeHtml(acc.providerId)}" data-toggle-lightweight-uuid="${escapeHtml(acc.uuid)}" data-lightweight-enabled="1" type="button">${tHtml("切换网页隔离模式")}</button>` : ""}
-        </div>
-        ${isWaiting && !dotShowManualPaste ? `<div class="cue-stage-actions"><button id="dot-toggle-paste-btn" class="mini-link-btn" type="button">${tHtml("浏览器未自动跳回？手动粘贴回调链接 / Token")}</button></div>` : ""}
-        ${dotPasteSection}
-        <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
-      </div>
-    `;
   }
 
   if (isXiaodou) {
@@ -18680,6 +18557,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       }
       if (chatSelectedAccountKeys.size > 0) {
         chatMultiSelectMode = true;
+      } else {
+        // Unselecting the last account exits select mode so normal
+        // account switching works again immediately.
+        exitChatMultiSelectMode();
       }
       chatMultiSelectConfirmDelete = false;
       rerenderPreservingScroll();
@@ -23563,37 +23444,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       });
     });
 
-    document.querySelector("#dot-browser-login-btn")?.addEventListener("click", () => {
-      void runCueStageAction(async () => {
-        snapshot = await invoke<ManagerSnapshot>("start_dot_browser_login", {
-          uuid: activeCueUuid,
-        });
-      });
-    });
-
-    document.querySelector("#dot-cancel-waiting-btn")?.addEventListener("click", () => {
-      void runCueStageAction(async () => {
-        snapshot = await invoke<ManagerSnapshot>("cancel_dot_browser_login", {
-          uuid: activeCueUuid,
-        });
-      });
-    });
-
-    document.querySelector("#dot-copy-oauth-url-btn")?.addEventListener("click", async () => {
-      const url = snapshot?.dotOauthAuthorizeUrl;
-      if (!url) return;
-      try {
-        await navigator.clipboard.writeText(url);
-        if (snapshot) {
-          snapshot = { ...snapshot, notice: t("已复制 OpenAI 授权链接，可粘贴到无痕窗口登录") };
-          rerenderPreservingScroll();
-        }
-      } catch (err) {
-        cueStageError = String(err);
-        rerenderPreservingScroll();
-      }
-    });
-
     document.querySelector("#dot-toggle-paste-btn")?.addEventListener("click", () => {
       dotShowManualPaste = !dotShowManualPaste;
       cueStageError = "";
@@ -23630,29 +23480,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         snapshot = await invoke<ManagerSnapshot>("logout_dot_account", {
           uuid: activeCueUuid,
         });
-      });
-    });
-
-    document.querySelector("#gemini-start-browser-login-btn")?.addEventListener("click", () => {
-      void runCueStageAction(async () => {
-        snapshot = await invoke<ManagerSnapshot>("start_gemini_browser_login", {
-          uuid: activeCueUuid,
-        });
-      });
-    });
-
-    document.querySelector("#gemini-cancel-browser-login-btn")?.addEventListener("click", () => {
-      void runCueStageAction(async () => {
-        snapshot = await invoke<ManagerSnapshot>("cancel_gemini_browser_login", {
-          uuid: activeCueUuid,
-        });
-      });
-    });
-
-    document.querySelector("#gemini-open-browser-btn")?.addEventListener("click", () => {
-      void invoke("open_external_url", { url: "https://gemini.google.com/app" }).catch((err) => {
-        cueStageError = String(err);
-        rerenderPreservingScroll();
       });
     });
 
@@ -24315,11 +24142,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         const uuid = row.dataset.switchUuid;
         if (!uuid) return;
         const targetPid = resolveElementProviderId(row, provider.id);
+        // Clicking the account name/avatar leaves select mode and opens
+        // the account, so select mode can never trap the user.
+        if (
+          (ev.target as HTMLElement | null)?.closest(".wx-chat-avatar, .wx-chat-name")
+        ) {
+          exitChatMultiSelectMode();
+          clearHoverPrewarmTimer();
+          await openAccountSession(targetPid, uuid);
+          return;
+        }
         const selKey = proxyHealthKey(targetPid, uuid);
         if (chatSelectedAccountKeys.has(selKey)) {
           chatSelectedAccountKeys.delete(selKey);
         } else {
           chatSelectedAccountKeys.add(selKey);
+        }
+        if (chatSelectedAccountKeys.size === 0) {
+          exitChatMultiSelectMode();
         }
         chatMultiSelectConfirmDelete = false;
         rerenderPreservingScroll();

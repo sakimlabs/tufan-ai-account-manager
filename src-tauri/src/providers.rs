@@ -170,7 +170,7 @@ fn builtin_web_provider(id: &str, name: &str, entry: &str, allowed_hosts: &[&str
       name: name.to_string(),
       short_name: name.to_string(),
       enabled: true,
-      status_text: "网页隔离".to_string(),
+      status_text: "Isolated web".to_string(),
       entry_url: entry.to_string(),
       homepage_url: entry.to_string(),
       callback_origins: vec![entry_url.origin().ascii_serialization()],
@@ -189,7 +189,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         name: "Muse".to_string(),
         short_name: "Muse".to_string(),
         enabled: true,
-        status_text: "已启用".to_string(),
+        status_text: "Enabled".to_string(),
         entry_url: "https://muse.ai/".to_string(),
         homepage_url: "https://muse.ai/".to_string(),
         callback_origins: vec![
@@ -232,9 +232,9 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         name: "ChatGPT".to_string(),
         short_name: "ChatGPT".to_string(),
         enabled: true,
-        status_text: "已启用".to_string(),
-        entry_url: "https://chatgpt.com/dots".to_string(),
-        homepage_url: "https://chatgpt.com/dots".to_string(),
+        status_text: "Isolated web".to_string(),
+        entry_url: "https://chatgpt.com/".to_string(),
+        homepage_url: "https://chatgpt.com/".to_string(),
         callback_origins: vec![
           "https://chatgpt.com".to_string(),
           "https://chat.openai.com".to_string(),
@@ -259,6 +259,9 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         "cdn.oaistatic.com".to_string(),
         "appleid.apple.com".to_string(),
         "idmsa.apple.com".to_string(),
+        "accounts.google.com".to_string(),
+        "login.microsoftonline.com".to_string(),
+        "microsoftonline.com".to_string(),
       ],
     },
     ProviderSpec {
@@ -267,9 +270,9 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         name: "Gemini".to_string(),
         short_name: "Gemini".to_string(),
         enabled: true,
-        status_text: "已启用".to_string(),
-        entry_url: "https://gemini.google.com/app".to_string(),
-        homepage_url: "https://gemini.google.com/app".to_string(),
+        status_text: "Isolated web".to_string(),
+        entry_url: "https://gemini.google.com/".to_string(),
+        homepage_url: "https://gemini.google.com/".to_string(),
         callback_origins: vec!["https://gemini.google.com".to_string()],
         verified_methods: vec!["cookie".to_string()],
         is_custom: false,
@@ -356,7 +359,7 @@ pub fn sync_custom_providers(records: &[crate::storage::CustomProviderRecord]) {
           name: rec.name.trim().to_string(),
           short_name,
           enabled: true,
-          status_text: "自定义站点".to_string(),
+          status_text: "Custom site".to_string(),
           entry_url: parsed.to_string(),
           homepage_url: origin.clone(),
           callback_origins: vec![origin],
@@ -455,7 +458,14 @@ pub fn classify_top_level_url(spec: &ProviderSpec, url: &Url, allow_blank: bool)
   let Some(host) = url.host_str() else {
     return NavigationDecision::Deny;
   };
-  if host_matches(host, "accounts.google.com") {
+  // Providers that list accounts.google.com (ChatGPT, Gemini, Claude,
+  // DeepSeek) sign in inside the app; others keep the external flow.
+  if host_matches(host, "accounts.google.com")
+    && !spec
+      .allowed_hosts
+      .iter()
+      .any(|allowed| host_matches(host, allowed))
+  {
     return NavigationDecision::ExternalGoogleOAuth;
   }
   if spec
