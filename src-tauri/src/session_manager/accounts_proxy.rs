@@ -3544,7 +3544,8 @@ impl SessionManager {
   /// Pause/resume accounts. Pausing unloads the native webview (freeing
   /// RAM) and excludes the account from quota sync, keepalive and prewarm;
   /// session cookies and the profile directory are left untouched, so
-  /// resuming (or simply opening the account) restores the logged-in page.
+  /// Only this button path resumes a paused account; clicking/refreshing
+  /// it never does. Resuming restores the logged-in page.
   pub async fn set_accounts_paused(
     &self,
     app: &AppHandle,

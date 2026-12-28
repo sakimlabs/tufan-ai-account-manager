@@ -1718,6 +1718,45 @@ impl SessionManager {
         }
       }
 
+      // Paused state is preserved exactly on restore: an account that
+      // was paused in the backup (or is paused locally) must not stay
+      // open/warm after import. Close its webview and clear active.
+      {
+        let paused_keys: Vec<AccountKey> = locked
+          .store
+          .accounts
+          .iter()
+          .filter(|a| a.paused)
+          .map(|a| AccountKey {
+            provider_id: a.provider_id.clone(),
+            uuid: a.uuid.clone(),
+          })
+          .collect();
+        for key in &paused_keys {
+          #[cfg(desktop)]
+          {
+            locked.prewarm_failed.remove(key);
+            if let Some(entry) = locked.warm_pool.remove(key) {
+              Self::close_warm_entry(app, entry);
+            }
+            locked.desktop_extra_webviews.retain(|(ek, ..)| ek != key);
+          }
+          if locked
+            .active_slot
+            .as_ref()
+            .is_some_and(|slot| &slot.account_key == key)
+          {
+            locked.active_slot = None;
+            self.active_view_id.store(0, Ordering::SeqCst);
+          }
+        }
+        #[cfg(desktop)]
+        if !paused_keys.is_empty() {
+          self.sync_visible_extra_view_ids(&locked);
+          Self::apply_desktop_layout_locked(app, &locked);
+        }
+      }
+
       if let Err(error) = locked.persist() {
         locked.store = previous;
         crate::providers::sync_custom_providers(&locked.store.custom_providers);
@@ -2030,7 +2069,19 @@ impl SessionManager {
     if !refreshed_keys.is_empty() {
       let mgr = Arc::clone(self);
       let app_bg = app.clone();
-      let bg_keys = refreshed_keys;
+      let bg_keys = {
+        let locked = self.inner.lock().await;
+        refreshed_keys
+          .into_iter()
+          .filter(|key| {
+            !locked
+              .store
+              .accounts
+              .iter()
+              .any(|a| a.provider_id == key.provider_id && a.uuid == key.uuid && a.paused)
+          })
+          .collect::<Vec<_>>()
+      };
       let prev_auth_keys = if force_cookie_restore {
         HashSet::new()
       } else {

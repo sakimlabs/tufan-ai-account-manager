@@ -3110,6 +3110,9 @@ impl SessionManager {
         else {
           return Err("未找到对应的账号记录".to_string());
         };
+        if acc.paused {
+          return Ok(Self::snapshot_from_locked(&locked));
+        }
         let spec = resolve_provider(&provider_id)
           .ok_or_else(|| "未找到对应的服务配置".to_string())?;
         if !spec.info.enabled {
@@ -3195,6 +3198,9 @@ impl SessionManager {
       else {
         return false;
       };
+      if acc.paused {
+        return false;
+      }
       let Ok(proxy) = Self::resolve_account_effective_proxy(&locked.store, acc) else {
         return false;
       };

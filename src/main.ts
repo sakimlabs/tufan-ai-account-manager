@@ -4435,7 +4435,7 @@ function renderPresencePip(presence: { state: AccountPresenceState; label: strin
 
 function renderPauseBadgeHtml(acc: AccountRecord): string {
   return acc.paused
-    ? `<span class="paused-badge" title="Paused — session kept, click account to resume">Paused</span>`
+    ? `<span class="paused-badge" title="Paused — session kept, press Resume to activate">Paused</span>`
     : "";
 }
 
@@ -6400,7 +6400,7 @@ function pickNextMuseVideoAccountFromState(state: ManagerSnapshot, originUuid: s
   const specGroup = normalizeAccountGroupName(s.museVideoSwitchGroup);
   const scope = s.museVideoSwitchScope || "same_group";
   const cands = state.accounts.filter((a) => {
-    if (a.providerId !== "muse" || a.uuid === originUuid || a.authState !== "authenticated") {
+    if (a.providerId !== "muse" || a.uuid === originUuid || a.paused || a.authState !== "authenticated") {
       return false;
     }
     if (typeof a.videoQuotaCooldownUntilMs === "number" && a.videoQuotaCooldownUntilMs > now) {
@@ -6739,7 +6739,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
     if (acc.paused) {
-      preview = "Paused — click to resume";
+      preview = "Paused — press Resume to activate";
     } else if (pageErrInfo.isProxyError) {
       preview = tBackend(pageErrInfo.text);
     } else if (presence.state === "offline") {
@@ -7742,6 +7742,14 @@ function renderDashboard(state: ManagerSnapshot): string {
         ? accs
             .map((a) => {
               const st = statusOf(a);
+              if (a.paused) {
+                return `<div class="dash-acc-row static is-paused" title="Paused — press Resume to activate">
+              <span class="dash-acc-top"><span class="dash-acc-name"><span class="dash-dot ${st.cls}"></span>${escapeHtml(localizeAccountAlias(a.alias))}</span>
+              <span class="dash-acc-status">${st.text}</span></span>
+              ${quotaHtml(a)}
+              ${renderPauseToggleBtn(a, "dash-resume-btn")}
+            </div>`;
+              }
               return `<button class="dash-acc-row" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button" title="Open ${escapeHtml(localizeAccountAlias(a.alias))}">
               <span class="dash-acc-top"><span class="dash-acc-name"><span class="dash-dot ${st.cls}"></span>${escapeHtml(localizeAccountAlias(a.alias))}</span>
               <span class="dash-acc-status">${st.text} <span class="dash-chev">›</span></span></span>
@@ -13145,7 +13153,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     const sidebarQuota = buildSidebarQuotaSummary(acc, presence, quotaState);
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
     if (acc.paused) {
-      preview = "Paused — tap to resume";
+      preview = "Paused — press Resume to activate";
     } else if (presence.state === "offline") {
       preview = pageError ? tBackend(pageError) : t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastMsg) {
@@ -18003,6 +18011,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   };
 
   const openAccountSession = async (targetPid: ProviderId, uuid: string) => {
+    // Paused accounts never resume on click — only the Resume button
+    // (which clears paused in the backend first) may open them.
+    const latest = snapshot?.accounts.find(
+      (a) => a.providerId === targetPid && a.uuid === uuid
+    );
+    if (latest?.paused) {
+      dashboardOpen = true;
+      render();
+      syncDesktopOverlayActive();
+      return;
+    }
     const wasDashboardOpen = dashboardOpen;
     dashboardOpen = false;
     if (modal.kind !== "none" || state.conflicts.length > 0) {
@@ -18480,7 +18499,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         ) {
           return null;
         }
-        const candidates = curSnap.accounts.filter((a) => a.providerId === next);
+        const candidates = curSnap.accounts.filter(
+          (a) => a.providerId === next && !a.paused
+        );
         const picked =
           candidates.find((a) => a.authState === "authenticated") ?? candidates[0];
         if (!picked) return null;
@@ -19608,7 +19629,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const activeIsRealAccount = Boolean(
         active &&
           snapshot?.accounts.some(
-            (a) => a.providerId === active.providerId && a.uuid === active.uuid
+            (a) =>
+              a.providerId === active.providerId && a.uuid === active.uuid && !a.paused
           )
       );
       // Reload the open account's webview/session first (if any), then
@@ -28810,6 +28832,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const pid = btn.dataset.dashSwitchProvider as ProviderId | undefined;
       const uuid = btn.dataset.dashSwitchUuid;
       if (!pid || !uuid) return;
+      if (
+        snapshot?.accounts.some(
+          (a) => a.providerId === pid && a.uuid === uuid && a.paused
+        )
+      ) {
+        return;
+      }
       await setModal({ kind: "none" });
       viewMode = "provider";
       clearUnreadForTarget(unreadKeyForAccount(pid, uuid));

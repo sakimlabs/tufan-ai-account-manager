@@ -483,21 +483,8 @@ impl SessionManager {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
     let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
     let key = AccountKey { provider_id, uuid };
-    // Opening a paused account resumes it.
-    {
-      let mut locked = self.inner.lock().await;
-      let mut changed = false;
-      for acc in &mut locked.store.accounts {
-        if acc.provider_id == key.provider_id && acc.uuid == key.uuid && acc.paused {
-          acc.paused = false;
-          changed = true;
-        }
-      }
-      if changed {
-        let _ = locked.persist_metadata();
-        self.mark_store_dirty();
-      }
-    }
+    // Paused accounts are only resumed via the Pause/Resume button
+    // (set_accounts_paused). Opening/clicking one is a no-op.
     self.switch_account_internal(app, key, false).await
   }
 
@@ -546,6 +533,9 @@ impl SessionManager {
         .iter()
         .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)
         .ok_or_else(|| "未找到对应的 Muse 账号".to_string())?;
+      if acc.paused {
+        return Ok(Self::snapshot_from_locked(&locked));
+      }
       acc.lightweight_chat
     };
     if is_lightweight {
@@ -831,7 +821,7 @@ impl SessionManager {
             .store
             .accounts
             .iter()
-            .filter(|a| a.auth_state == AuthState::Authenticated && !a.provider_id.is_cue())
+            .filter(|a| a.auth_state == AuthState::Authenticated && !a.paused && !a.provider_id.is_cue())
             .map(|a| AccountKey {
               provider_id: a.provider_id.clone(),
               uuid: a.uuid.clone(),
@@ -863,7 +853,9 @@ impl SessionManager {
             .store
             .accounts
             .iter()
-            .filter(|a| a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated)
+            .filter(|a| {
+              a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated && !a.paused
+            })
             .map(|a| a.uuid.clone())
             .collect();
           let lws = locked
@@ -872,6 +864,7 @@ impl SessionManager {
             .iter()
             .filter(|a| {
               a.auth_state == AuthState::Authenticated
+                && !a.paused
                 && a.lightweight_chat
                 && (a.provider_id.is_hark()
                   || a.provider_id.is_muse()
@@ -945,6 +938,17 @@ impl SessionManager {
   ) -> Result<ManagerSnapshot, String> {
     {
       let locked = self.inner.lock().await;
+      // Hard guard: a paused account must never be activated by any
+      // path (click, refresh, restore, cold start, group, deep link).
+      // Only set_accounts_paused(false) + explicit open resumes it.
+      if locked
+        .store
+        .accounts
+        .iter()
+        .any(|a| a.provider_id == key.provider_id && a.uuid == key.uuid && a.paused)
+      {
+        return Ok(Self::snapshot_from_locked(&locked));
+      }
       if locked.active_group_id.is_none() {
         if let Some(slot) = &locked.active_slot {
           if slot.committed && slot.account_key == key && !is_cold_start {
@@ -3783,6 +3787,9 @@ impl SessionManager {
             HashSet::new()
           };
           let is_eligible_cold = |a: &&AccountRecord| {
+            if a.paused {
+              return false;
+            }
             if a.provider_id.is_cue() || a.provider_id.is_xiaodou() || a.provider_id.is_dot() || a.provider_id.is_gemini() || a.lightweight_chat {
               return false;
             }
@@ -5674,7 +5681,7 @@ impl SessionManager {
         else {
           return;
         };
-        if account.auth_state == AuthState::LoggedOut {
+        if account.paused || account.auth_state == AuthState::LoggedOut {
           return;
         }
         if !force {
