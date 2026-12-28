@@ -7744,7 +7744,7 @@ function renderDashboard(state: ManagerSnapshot): string {
     <main class="wx-stage">
       <div class="dash-wrap">
         <div class="dash-head">
-          <div class="dash-brand"><span class="dash-mark">T</span>
+          <div class="dash-brand">${renderAppLogoSvg("dash-mark-img")}
             <span><h1 class="dash-title">Tufan AI Account Manager</h1>
             <span class="dash-subtitle">Dashboard · All your AI accounts at a glance</span></span>
           </div>
