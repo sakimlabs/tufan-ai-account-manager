@@ -1479,6 +1479,15 @@ __MAAM_AUTO_APPROVE_WATCHER__
         sawBusy: false,
         busyGoneAt: 0,
         lastMutAt: 0,
+        // Unarmed (voice / external) reply detection:
+        seenSnap: null,
+        seenUrl: '',
+        candidateSnap: '',
+        candidateSince: 0,
+        unarmedBusy: false,
+        baselineReadyAt: 0,
+        lastNotifyAt: 0,
+        lastCheckedMutAt: 0,
       };
       window.__maamWebReplyTracker = state;
 
@@ -1547,6 +1556,27 @@ __MAAM_AUTO_APPROVE_WATCHER__
         } catch (_) {}
         return '';
       };
+      const extractAssistantSignature = () => {
+        // Longer signature than the snippet so a streaming reply that only
+        // changes past char 120 still counts as changed / not yet stable.
+        try {
+          const root = document.querySelector('main, [role="main"]') || document.body;
+          if (!root) return '';
+          const sels = '[data-message-author-role="assistant"], [data-role="assistant"], [data-turn="assistant"], [data-testid*="assistant" i], [data-message-author-role], [data-role], [data-testid="message-bubble"], [data-testid="message-text"], [data-testid*="response" i], [data-testid*="turn" i], model-response, message-content, article, [class*="ds-markdown" i], [class*="font-claude" i], [class*="markdown" i], [class*="prose" i]';
+          const nodes = Array.from(root.querySelectorAll(sels));
+          for (let i = nodes.length - 1; i >= 0; i--) {
+            const el = nodes[i];
+            if (!isVisibleBox(el, 20, 12)) continue;
+            if (el.closest && el.closest('nav, aside, header, footer, form, [data-message-author-role="user"], [data-role="user"]')) continue;
+            const roleAttr = (el.getAttribute('data-message-author-role') || el.getAttribute('data-role') || '').toLowerCase();
+            if (roleAttr === 'user') continue;
+            const txt = normText(el.innerText || el.textContent || '');
+            if (!txt || txt.length < 2) continue;
+            return txt.length + ':' + txt.slice(0, 200) + ':' + txt.slice(-200);
+          }
+        } catch (_) {}
+        return '';
+      };
       const isPageBusy = () => {
         try {
           const stopEls = document.querySelectorAll('button[aria-label*="Stop" i], button[aria-label*="停止"], button[data-testid*="stop" i]');
@@ -1598,29 +1628,103 @@ __MAAM_AUTO_APPROVE_WATCHER__
       };
       let replyObserver = null;
       let replyPollTimer = null;
+      const fireReply = (snippet) => {
+        const now = Date.now();
+        if (now - state.lastNotifyAt < 4000) return;
+        state.lastNotifyAt = now;
+        state.seq += 1;
+        state.snippet = snippet || 'New reply in the web session';
+        state.seenSnap = extractAssistantSignature();
+        state.seenUrl = location.href;
+        state.candidateSnap = '';
+        state.candidateSince = 0;
+        state.unarmedBusy = false;
+      };
       const stopTracking = () => {
-        if (replyObserver) {
-          try { replyObserver.disconnect(); } catch (_) {}
-          replyObserver = null;
-        }
-        if (replyPollTimer) {
-          clearInterval(replyPollTimer);
-          replyPollTimer = null;
-        }
+        // Observer + poll stay alive permanently: replies can arrive without
+        // any send inside this webview (voice call, another device, resumed
+        // background task), and those must notify too.
+        state.pending = false;
       };
       const startReplyObserver = () => {
         try {
           if (replyObserver || !document.documentElement) return;
           replyObserver = new MutationObserver(() => {
-            if (state.pending) state.lastMutAt = Date.now();
+            state.lastMutAt = Date.now();
           });
           replyObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+        } catch (_) {}
+      };
+      const runUnarmedTick = () => {
+        try {
+          if (state.pending || hasActiveGroupJobs()) return;
+          const p = (location.pathname || '').toLowerCase();
+          if (p.includes('/login') || p.includes('/signin')) return;
+          const now = Date.now();
+          // Navigating to a different chat changes the last assistant text;
+          // that is history loading, not a new reply. Re-baseline silently.
+          if (state.seenUrl && state.seenUrl !== location.href) {
+            state.seenUrl = location.href;
+            state.seenSnap = null;
+            state.candidateSnap = '';
+            state.candidateSince = 0;
+            state.unarmedBusy = false;
+            state.baselineReadyAt = now + 2500;
+            return;
+          }
+          if (!state.seenUrl) state.seenUrl = location.href;
+          // Cheap idle path first (isPageBusy scans every button; do not run
+          // it in every warm webview forever): nothing mutated since last
+          // check, no candidate waiting, not mid-reply.
+          if (!state.candidateSnap && !state.unarmedBusy && state.seenSnap !== null && state.lastMutAt <= state.lastCheckedMutAt) return;
+          const busy = isPageBusy();
+          if (busy) state.unarmedBusy = true;
+          state.lastCheckedMutAt = state.lastMutAt;
+          const sig = extractAssistantSignature();
+          if (state.seenSnap === null) {
+            // First sighting after load/navigation: wait for history to
+            // settle, then take it as the baseline without notifying.
+            if (!state.baselineReadyAt) state.baselineReadyAt = now + 2500;
+            if (now < state.baselineReadyAt) return;
+            if (sig !== state.candidateSnap) {
+              state.candidateSnap = sig;
+              state.candidateSince = now;
+              return;
+            }
+            if (now - state.candidateSince >= 1500) {
+              state.seenSnap = sig;
+              state.candidateSnap = '';
+              state.candidateSince = 0;
+              state.unarmedBusy = false;
+            }
+            return;
+          }
+          if (!sig || sig === state.seenSnap) {
+            state.candidateSnap = '';
+            state.candidateSince = 0;
+            if (!busy) state.unarmedBusy = false;
+            return;
+          }
+          // New/changed assistant text with no send armed (voice reply,
+          // cross-device, background task). Notify once it stops changing
+          // (streaming finished) and the page is no longer busy.
+          if (sig !== state.candidateSnap) {
+            state.candidateSnap = sig;
+            state.candidateSince = now;
+            return;
+          }
+          const stableFor = now - state.candidateSince;
+          const needStable = state.unarmedBusy ? 1200 : 2500;
+          if (!busy && stableFor >= needStable) {
+            const snip = extractLastAssistantSnippet();
+            fireReply(snip && !isSameAsSent(snip) ? snip : 'New reply in the web session');
+          }
         } catch (_) {}
       };
       const runReplyPollTick = () => {
         try {
           if (!state.pending) {
-            stopTracking();
+            runUnarmedTick();
             return;
           }
           if (hasActiveGroupJobs()) {
@@ -1654,18 +1758,14 @@ __MAAM_AUTO_APPROVE_WATCHER__
             // settle: chat pages mutate constantly (timers, quota, typing
             // indicators), which previously suppressed the notification.
             if (now - state.busyGoneAt >= 1200) {
-              state.seq += 1;
-              state.snippet = (curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session';
               state.pending = false;
-              stopTracking();
+              fireReply((curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session');
             }
             return;
           }
           if (curSnap && curSnap !== state.baselineSnap && !isSameAsSent(curSnap) && now - state.sentAt >= 2000 && now - state.lastMutAt >= 1600) {
-            state.seq += 1;
-            state.snippet = curSnap;
             state.pending = false;
-            stopTracking();
+            fireReply(curSnap);
             return;
           }
           // Fallback: some provider DOMs expose no readable assistant
@@ -1673,10 +1773,8 @@ __MAAM_AUTO_APPROVE_WATCHER__
           // and has now settled, treat that as the reply arriving instead
           // of silently never notifying.
           if (now - state.sentAt >= 10000 && state.lastMutAt > state.sentAt + 800 && now - state.lastMutAt >= 3000) {
-            state.seq += 1;
-            state.snippet = (curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session';
             state.pending = false;
-            stopTracking();
+            fireReply((curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session');
           }
         } catch (_) {}
       };
@@ -1704,6 +1802,9 @@ __MAAM_AUTO_APPROVE_WATCHER__
         state.lastMutAt = now;
         startTracking();
       };
+
+      // Always-on: do not wait for a send inside this webview.
+      startTracking();
 
       document.addEventListener('keydown', (e) => {
         try {

@@ -2090,7 +2090,10 @@ impl SessionManager {
             !locked.desktop_extra_blocked && !locked.desktop_extra_webviews.is_empty();
           let mut out = Vec::new();
           for (key, entry) in &locked.warm_pool {
-            if !entry.paint_ready || entry.suspended.load(Ordering::SeqCst) {
+            // Do not gate on paint_ready: if that flag ever sticks false the
+            // reply pop is never polled and notifications silently never
+            // arrive. Popping an unready webview just returns null.
+            if entry.suspended.load(Ordering::SeqCst) {
               continue;
             }
             if locked.in_flight_group_members.keys().any(|k| base_account_key(k) == *key) {
