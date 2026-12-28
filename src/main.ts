@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { APP_NAME, escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
 
@@ -2534,6 +2535,8 @@ const ICON_CHEVRON_RIGHT = `<svg width="12" height="12" viewBox="0 0 24 24" fill
 // TODO(rename): set to the owner's repository URL once it exists.
 const PROJECT_GITHUB_URL = "https://github.com/sakimlabs/tufan-ai-account-manager";
 const PROJECT_WEBSITE_URL = "https://sakim.xyz/";
+let appVersionCache = "";
+void getVersion().then((v) => { appVersionCache = v; }).catch(() => {});
 const ICON_WIN_MIN = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="6" x2="10" y2="6"/></svg>`;
 const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7" rx="0.8"/></svg>`;
 const ICON_WIN_CLOSE = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>`;
@@ -7729,32 +7732,11 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
 function renderDashboard(state: ManagerSnapshot): string {
   const providers = state.providers.filter((p) => p.enabled);
   const total = state.accounts.length;
-  const loggedIn = state.accounts.filter((a) => !a.paused && a.authState === "authenticated").length;
   const loggedOut = state.accounts.filter((a) => !a.paused && a.authState === "logged_out").length;
   const pausedCount = state.accounts.filter((a) => a.paused).length;
   const isActive = (a: AccountRecord) =>
     !a.paused && a.authState === "authenticated" && resolveAccountPresence(state, a).state !== "offline";
   const active = state.accounts.filter(isActive).length;
-  // quotaPercent = % REMAINING; quotaDetail.planUsedPercent = % USED.
-  const usedPctOf = (a: AccountRecord): number | null =>
-    typeof a.quotaDetail?.planUsedPercent === "number"
-      ? Math.max(0, Math.min(100, Math.round(a.quotaDetail.planUsedPercent)))
-      : typeof a.quotaPercent === "number"
-        ? Math.max(0, Math.min(100, 100 - Math.round(a.quotaPercent)))
-        : null;
-  const quotaHtml = (a: AccountRecord): string => {
-    const used = usedPctOf(a);
-    const reset = a.quotaDetail?.planSubtext ? tBackend(a.quotaDetail.planSubtext) : "";
-    const label = a.quotaDetail?.planLabel ? tBackend(a.quotaDetail.planLabel) : "";
-    if (used === null) {
-      const txt = a.quotaText ? tBackend(a.quotaText) : "";
-      return `<span class="dash-acc-quota">${escapeHtml(txt || "—")}</span>`;
-    }
-    const left = 100 - used;
-    const extra = [label, reset].filter(Boolean).join(" · ");
-    return `<span class="dash-acc-quota" title="${escapeHtml(extra)}">${used}% used · <b>${left}% left</b>${reset ? ` · ${escapeHtml(reset)}` : ""}</span>
-      <span class="dash-bar"><span class="dash-bar-fill${used >= 85 ? " warn" : ""}" style="width:${used}%"></span></span>`;
-  };
   const statusOf = (a: AccountRecord): { text: string; cls: string } =>
     a.paused
       ? { text: "Paused", cls: "paused" }
@@ -7769,26 +7751,17 @@ function renderDashboard(state: ManagerSnapshot): string {
     const p = providers.find((x) => x.id === pid);
     return p ? localizeProviderShortName(p) : pid;
   };
-  const issues = state.accounts.filter((a) => {
-    const used = usedPctOf(a);
-    return !a.paused && (a.authState === "logged_out" || (used !== null && used >= 85));
-  });
+  const issues = state.accounts.filter((a) => !a.paused && a.authState === "logged_out");
   const attn = issues.length
     ? `<div class="dash-attn"><h4>⚠ Needs attention — click to fix</h4>${issues
-        .map((a) => {
-          const used = usedPctOf(a);
-          const out = a.authState === "logged_out";
-          const msg = out ? "Session expired" : `Quota ${used}% used · ${100 - (used ?? 0)}% left`;
-          return `<button class="dash-issue" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button">
-            <span><span class="dash-dot ${out ? "out" : "warn"}"></span><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))} · ${msg}</span>
-            <span class="dash-go">${out ? "Sign in →" : "Open →"}</span></button>`;
-        })
+        .map((a) => `<button class="dash-issue" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button">
+            <span><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))} · Need sign in</span>
+            <span class="dash-go">Sign in →</span></button>`)
         .join("")}</div>`
     : "";
   const cards = providers
     .map((p) => {
       const accs = state.accounts.filter((a) => a.providerId === p.id);
-      const ok = accs.filter((a) => !a.paused && a.authState === "authenticated").length;
       const act = accs.filter(isActive).length;
       const out = accs.filter((a) => !a.paused && a.authState === "logged_out").length;
       const pau = accs.filter((a) => a.paused).length;
@@ -7798,30 +7771,28 @@ function renderDashboard(state: ManagerSnapshot): string {
               const st = statusOf(a);
               if (a.paused) {
                 return `<div class="dash-acc-row is-paused" data-paused-info="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" role="button" tabindex="0" title="View paused account">
-              <span class="dash-acc-top"><span class="dash-acc-name"><span class="dash-dot ${st.cls}"></span>${escapeHtml(localizeAccountAlias(a.alias))}</span>
+              <span class="dash-acc-top"><span class="dash-acc-name">${escapeHtml(localizeAccountAlias(a.alias))}</span>
               <span class="dash-acc-status">${st.text}</span></span>
-              ${quotaHtml(a)}
               ${renderPauseToggleBtn(a, "dash-resume-btn")}
             </div>`;
               }
               return `<button class="dash-acc-row" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button" title="Open ${escapeHtml(localizeAccountAlias(a.alias))}">
-              <span class="dash-acc-top"><span class="dash-acc-name"><span class="dash-dot ${st.cls}"></span>${escapeHtml(localizeAccountAlias(a.alias))}</span>
+              <span class="dash-acc-top"><span class="dash-acc-name">${escapeHtml(localizeAccountAlias(a.alias))}</span>
               <span class="dash-acc-status">${st.text} <span class="dash-chev">›</span></span></span>
-              ${quotaHtml(a)}
             </button>`;
             })
             .join("")
-        : `<div class="dash-acc-row static"><span class="dash-acc-quota">No accounts yet</span></div>`;
+        : `<div class="dash-acc-row static"><span class="dash-acc-status">No accounts yet</span></div>`;
       return `
         <div class="dash-card">
           <div class="dash-card-head">
             <button class="dash-card-main" data-chat-filter="${escapeHtml(p.id)}" type="button" title="Open ${escapeHtml(localizeProviderShortName(p))}">
-              <span class="dash-card-logo">${renderProviderLogo(p, "dash-logo")}</span>
+              <span class="dash-card-logo dash-logo-tile">${renderProviderLogo(p, "dash-logo")}</span>
               <span class="dash-card-name">${escapeHtml(localizeProviderShortName(p))}</span>
             </button>
             <span class="dash-badge">${accs.length} account${accs.length === 1 ? "" : "s"}</span>
           </div>
-          <div class="dash-card-sub">${ok} logged in · ${act} active · ${out} logged out${pau ? ` · ${pau} paused` : ""}</div>
+          <div class="dash-card-sub">${accs.length === 0 ? "Add your first account" : [`${act} active`, pau ? `${pau} paused` : "", out ? `${out} need sign in` : ""].filter(Boolean).join(" · ")}</div>
           <div class="dash-acc-list">${rows}</div>
           <button class="dash-card-add" data-dashboard-add="${escapeHtml(p.id)}" type="button">+ Add account</button>
         </div>`;
@@ -7833,22 +7804,23 @@ function renderDashboard(state: ManagerSnapshot): string {
         <div class="dash-head">
           <div class="dash-brand">${renderAppLogoSvg("dash-mark-img")}
             <span><h1 class="dash-title">Tufan AI Account Manager</h1>
-            <span class="dash-subtitle">Dashboard · All your AI accounts at a glance</span></span>
+            <span class="dash-subtitle">All your AI accounts, one dashboard</span></span>
           </div>
-          <span class="dash-pill">● ${active} active now${pausedCount ? ` · ⏸ ${pausedCount} paused` : ""}</span>
+          <span class="dash-pill">● ${active} active now</span>
         </div>
         <div class="dash-stats">
-          <div class="dash-stat"><span class="dash-stat-num g">${loggedIn}</span><span class="dash-stat-label">Logged in</span></div>
-          <div class="dash-stat"><span class="dash-stat-num b">${active}</span><span class="dash-stat-label">Active</span></div>
-          <div class="dash-stat"><span class="dash-stat-num r">${loggedOut}</span><span class="dash-stat-label">Logged out</span></div>
-          <div class="dash-stat"><span class="dash-stat-num p">${total}</span><span class="dash-stat-label">Total accounts</span></div>
+          <div class="dash-stat"><span class="dash-stat-num">${total}</span><span class="dash-stat-label">Total accounts</span></div>
+          <div class="dash-stat"><span class="dash-stat-num">${active}</span><span class="dash-stat-label">Active accounts</span></div>
+          <div class="dash-stat"><span class="dash-stat-num">${pausedCount}</span><span class="dash-stat-label">Paused accounts</span></div>
+          <div class="dash-stat warn"><span class="dash-stat-num">${loggedOut}</span><span class="dash-stat-label">Need sign in</span></div>
         </div>
         ${attn}
         <div class="dash-actions">
-          <button class="btn primary" data-dashboard-action="add" type="button">+ Add account</button>
+          <button class="btn primary" data-dashboard-action="add" type="button">＋ Add account</button>
           <button class="btn" data-dashboard-action="backup" type="button">Backup &amp; Restore</button>
           <button class="btn" data-dashboard-action="updates" type="button">Check for Updates</button>
-          <button class="btn" data-dashboard-action="settings" type="button">Settings</button>
+          <button class="btn" data-dashboard-action="settings" type="button">⚙ Settings</button>
+          <button class="btn" data-dashboard-action="about" type="button">ⓘ About</button>
         </div>
         <div class="dash-grid">${cards}</div>
       </div>
@@ -11032,13 +11004,29 @@ ${!isMobile ? `
     `;
 
 
+    const aboutFeatures: Array<[string, string]> = [
+      ["Unlimited accounts", "Muse, ChatGPT, Gemini, Claude & DeepSeek in isolated sessions."],
+      ["In-app sign-in", "Sign up and sign in inside the app."],
+      ["Pause & Resume", "Keep accounts paused until you resume them."],
+      ["Encrypted backup", "Back up all accounts with a passphrase."],
+      ["Restore anywhere", "Restore on another device with the same passphrase, still logged in."],
+      ["Dashboard & quota", "Login status and quota at a glance."],
+      ["Check for Updates", "Update from Settings in one click."],
+      ["Every platform", "Windows, Linux, macOS & Android."],
+    ];
     const aboutTabHtml = `
-      <div class="appearance-section" style="text-align:center;padding:28px 20px;">
-        <img src="/logos/app-logo.png" alt="Tufan AI Account Manager" draggable="false" style="width:84px;height:84px;border-radius:20px;" />
-        <div style="font-size:20px;font-weight:700;margin-top:14px;">Tufan AI Account Manager</div>
-        <div class="appearance-sub" style="margin-top:6px;">Developed by Md. Sakim</div>
-        <div style="margin-top:16px;">
-          <button class="btn primary" type="button" data-open-external="${PROJECT_WEBSITE_URL}">https://sakim.xyz/</button>
+      <div class="about-wrap">
+        <div class="about-hero">
+          <img class="about-app-icon" src="/logos/app-logo.png" alt="Tufan AI Account Manager" draggable="false" width="96" height="96" />
+          <div class="about-hero-text">
+            <div class="about-name">Tufan AI Account Manager</div>
+            ${appVersionCache ? `<div class="about-sub">Version ${escapeHtml(appVersionCache)}</div>` : ""}
+            <div class="about-sub">Developed by Md. Sakim</div>
+            <button class="btn primary about-site" type="button" data-open-external="${PROJECT_WEBSITE_URL}">🌐 sakim.xyz</button>
+          </div>
+        </div>
+        <div class="about-features">
+          ${aboutFeatures.map(([title, desc]) => `<div class="about-feature"><div class="about-feature-title">${title}</div><div class="about-feature-desc">${desc}</div></div>`).join("")}
         </div>
       </div>
     `;
@@ -18723,6 +18711,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         void openSyncModal("file");
       } else if (action === "updates" || action === "settings") {
         void openSettingsModal("general");
+      } else if (action === "about") {
+        void openSettingsModal("about");
       }
     });
   });

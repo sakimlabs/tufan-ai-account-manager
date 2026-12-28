@@ -19344,10 +19344,10 @@ html[data-theme="dark"] .pool-warn-hint {
 .appearance-custom-check{pointer-events:none;line-height:1}
 
 /* Seam collapse/expand toggle: bigger hit area, accent-tinted, clearly visible */
-.wx-seam-toggle-slot{width:26px;flex:0 0 26px;margin:0 -26px}
+.wx-seam-toggle-slot{width:18px;flex:0 0 18px;margin:0 -18px}
 .wx-seam-toggle-btn{
-  width:26px;
-  height:56px;
+  width:18px;
+  height:40px;
   top:18px;
   border:1.5px solid color-mix(in srgb,var(--primary,#2563eb) 55%,transparent);
   background:color-mix(in srgb,var(--primary,#2563eb) 16%,rgba(255,255,255,.92));
@@ -19436,3 +19436,147 @@ html[data-theme="dark"] .pool-warn-hint {
 .dash-acc-row[data-paused-info]{cursor:pointer}
 .dash-acc-row[data-paused-info]:hover{border-color:var(--wx-accent,#38bdf8)}
 @media(max-width:560px){.pinfo-wrap{padding:16px 12px}.pinfo-card{padding:16px}.pinfo-grid{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}.pinfo-pill{margin-left:72px}}
+
+.about-section .about-app-icon {
+  width: 96px !important;
+  height: 96px !important;
+  max-width: 96px;
+  max-height: 96px;
+  flex: none;
+  align-self: center;
+  object-fit: contain;
+}
+@media (max-height: 560px) {
+  .about-section .about-app-icon { width: 64px !important; height: 64px !important; }
+}
+
+.about-wrap{max-width:660px;margin:auto;text-align:center;padding:26px;border-radius:24px;border:1px solid rgba(255,255,255,.18);background:radial-gradient(700px 340px at 15% 0,rgba(36,58,117,.55),transparent),radial-gradient(600px 300px at 90% 100%,rgba(75,29,122,.45),transparent),linear-gradient(155deg,rgba(255,255,255,.12),rgba(255,255,255,.03));box-shadow:0 24px 60px rgba(0,0,0,.45);backdrop-filter:blur(18px)}
+.about-hero{display:flex;flex-direction:column;align-items:center;text-align:center}
+.about-hero .about-app-icon{width:96px!important;height:96px!important;max-width:96px;max-height:96px;flex:none;object-fit:contain;border-radius:24px;box-shadow:0 12px 32px rgba(59,130,246,.45)}
+.about-hero-text{min-width:0;flex:1}
+.about-name{font-size:23px;font-weight:800;line-height:1.25;margin-top:14px}
+.about-sub{color:var(--wx-text-muted,#9fb0cc);font-size:13px;margin-top:3px}
+.about-site{margin-top:14px;background:linear-gradient(145deg,#2563eb,#7c3aed)!important;border:none;color:#fff;font-weight:850;padding:11px 26px;border-radius:12px;box-shadow:0 10px 24px rgba(79,70,229,.4);cursor:pointer}
+.about-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:10px;margin-top:22px;text-align:left}
+.about-feature{padding:12px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.10);background:rgba(8,15,32,.55);backdrop-filter:blur(12px)}
+.about-feature-title{font-weight:750;font-size:14px}
+.about-feature-desc{color:var(--wx-text-muted,#9fb0cc);font-size:13px;line-height:1.5;margin-top:5px}
+@media(max-width:560px){.about-hero{flex-direction:column;text-align:center;justify-content:center}.about-hero-text{display:flex;flex-direction:column;align-items:center}.about-features{grid-template-columns:1fr}}
+
+/* Account list scrolling: always-visible styled scrollbar when overflowing.
+   The old 5px / 30%-alpha thumb was effectively invisible, so with many
+   accounts there appeared to be no way to scroll down. */
+.wx-middle-col,.wx-split-social-list-col{min-height:0}
+.wx-list-scroll,.account-list{
+  flex:1 1 auto;min-height:0;
+  overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(100,116,139,.65) transparent;
+  scrollbar-gutter:stable;
+}
+.account-list>*{flex:none}
+.wx-list-scroll::-webkit-scrollbar,.account-list::-webkit-scrollbar{width:10px}
+.wx-list-scroll::-webkit-scrollbar-track,.account-list::-webkit-scrollbar-track{
+  background:rgba(100,116,139,.10);border-radius:999px}
+.wx-list-scroll::-webkit-scrollbar-thumb,.account-list::-webkit-scrollbar-thumb{
+  background:rgba(100,116,139,.55);border-radius:999px;
+  border:2px solid transparent;background-clip:padding-box;min-height:36px}
+.wx-list-scroll::-webkit-scrollbar-thumb:hover,.account-list::-webkit-scrollbar-thumb:hover{
+  background:var(--primary,#2563eb);background-clip:padding-box}
+:root[data-theme="dark"] .wx-list-scroll,:root[data-theme="dark"] .account-list{
+  scrollbar-color:rgba(148,163,184,.6) transparent}
+:root[data-theme="dark"] .wx-list-scroll::-webkit-scrollbar-thumb,
+:root[data-theme="dark"] .account-list::-webkit-scrollbar-thumb{
+  background:rgba(148,163,184,.5);background-clip:padding-box}
+:root[data-theme="dark"] .wx-list-scroll::-webkit-scrollbar-thumb:hover,
+:root[data-theme="dark"] .account-list::-webkit-scrollbar-thumb:hover{
+  background:var(--primary,#60a5fa);background-clip:padding-box}
+
+/* Mobile account list: same guarantee (touch scroll + visible bar where shown) */
+.mobile-shell{min-height:0}
+.mobile-im-body{min-height:0}
+.mobile-im-scroll{
+  flex:1 1 auto;min-height:0;
+  overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(100,116,139,.65) transparent;
+}
+.mobile-im-scroll::-webkit-scrollbar{width:8px}
+.mobile-im-scroll::-webkit-scrollbar-track{background:rgba(100,116,139,.10);border-radius:999px}
+.mobile-im-scroll::-webkit-scrollbar-thumb{
+  background:rgba(100,116,139,.55);border-radius:999px;min-height:36px}
+
+/* Dashboard: page scrolls with a visible bar; a provider card with many
+   accounts scrolls inside the card instead of stretching the whole grid. */
+.dash-wrap{
+  overflow-y:auto;overflow-x:hidden;min-height:0;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(100,116,139,.65) transparent;
+  scrollbar-gutter:stable;
+}
+.dash-wrap::-webkit-scrollbar{width:10px}
+.dash-wrap::-webkit-scrollbar-track{background:rgba(100,116,139,.10);border-radius:999px}
+.dash-wrap::-webkit-scrollbar-thumb{
+  background:rgba(100,116,139,.55);border-radius:999px;
+  border:2px solid transparent;background-clip:padding-box;min-height:36px}
+.dash-wrap::-webkit-scrollbar-thumb:hover{background:var(--primary,#2563eb);background-clip:padding-box}
+.dash-acc-list{
+  max-height:340px;overflow-y:auto;overflow-x:hidden;min-height:0;
+  overscroll-behavior:contain;padding-right:4px;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(100,116,139,.6) transparent;
+  scrollbar-gutter:stable;
+}
+.dash-acc-list>*{flex:none}
+.dash-acc-list::-webkit-scrollbar{width:8px}
+.dash-acc-list::-webkit-scrollbar-track{background:rgba(100,116,139,.10);border-radius:999px}
+.dash-acc-list::-webkit-scrollbar-thumb{
+  background:rgba(100,116,139,.55);border-radius:999px;min-height:32px}
+.dash-acc-list::-webkit-scrollbar-thumb:hover{background:var(--primary,#2563eb)}
+
+/* ===== Approved dashboard (clean navy, no quota, fully responsive) ===== */
+.dash-wrap{background:#0b1327;padding:24px}
+.dash-head{background:#141f3d;border:1px solid #26355e;border-radius:18px;padding:20px;flex-wrap:wrap}
+.dash-mark-img{width:64px;height:64px;border-radius:16px}
+.dash-title{font-size:clamp(19px,2.6vw,24px)}
+.dash-subtitle{font-size:14px}
+.dash-pill{margin-left:auto;color:#4be38a;border-color:#1f6b43;background:#0f2a1d}
+.dash-stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
+.dash-stat{background:#141f3d;border:1px solid #26355e;border-radius:16px;padding:18px;min-width:0;backdrop-filter:none}
+.dash-stat.warn{border-color:rgba(245,181,84,.55)}
+.dash-stat-num{font-size:clamp(22px,3.4vw,34px);color:var(--wx-text)}
+.dash-stat-label{text-transform:none;letter-spacing:0;font-size:clamp(11px,1.4vw,14px);overflow-wrap:anywhere}
+.dash-attn{margin:0 0 14px}
+.dash-actions{display:flex;flex-wrap:nowrap;gap:8px;margin-bottom:14px}
+.dash-actions .btn{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:12px 8px;font-size:clamp(11px,1.5vw,14px);font-weight:700;border-radius:12px;background:#141f3d;border:1px solid #26355e}
+.dash-actions .btn.primary{background:linear-gradient(145deg,#2563eb,#7c3aed);border:none}
+.dash-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.dash-card{background:#141f3d;border:1px solid #26355e;border-radius:16px;padding:18px;min-width:0;backdrop-filter:none}
+.dash-card-head{align-items:flex-start}
+.dash-card-main{flex-direction:column;align-items:flex-start;gap:0;min-width:0}
+.dash-logo-tile{width:44px;height:44px;background:#fff;border-radius:12px;display:flex;align-items:center;justify-content:center;margin-bottom:12px;flex:none}
+.dash-logo-tile .dash-logo{width:26px;height:26px;border-radius:7px;object-fit:contain}
+.dash-card-name{font-size:17px;overflow-wrap:anywhere}
+.dash-card-sub{font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+:root[data-theme="light"] .dash-wrap{background:#eef2fb}
+:root[data-theme="light"] .dash-head,:root[data-theme="light"] .dash-stat,:root[data-theme="light"] .dash-card,:root[data-theme="light"] .dash-actions .btn:not(.primary){background:#fff;border-color:#d4dcf2}
+@container (max-width:820px){
+  .dash-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dash-wrap{padding:18px 16px}
+}
+@container (max-width:600px){
+  .dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dash-stat{padding:13px}
+  .dash-card{padding:14px}
+  .dash-mark-img{width:52px;height:52px}
+  .dash-pill{margin-left:0}
+}
+@container (max-width:420px){
+  .dash-grid{grid-template-columns:minmax(0,1fr)}
+  .dash-wrap{padding:14px 12px}
+  .dash-actions{gap:6px}
+  .dash-actions .btn{padding:10px 4px}
+}
