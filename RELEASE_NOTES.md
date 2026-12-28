@@ -1,5 +1,5 @@
-- New Home dashboard: logged in / active / logged out counts, quota used and left, and a "Needs attention" list — click any account to open it directly.
-- ChatGPT and Gemini now sign up / sign in inside the app — no external browser needed.
-- Fixed account selection getting stuck.
-- Removed remaining Chinese text from sign-in callback pages; all English.
-- Backup restore keeps accounts logged in; Backup & Restore has a step-by-step guideline.
+- New Home dashboard with real app icon: logged in / active / logged out counts, quota used and left, "Needs attention" click-to-fix list.
+- Full application is now responsive at any window size.
+- ChatGPT and Gemini sign up / sign in inside the app.
+- Fixed account selection, updater checksum retry, and dashboard opening.
+- Backup restore keeps accounts logged in, with step-by-step guideline.
