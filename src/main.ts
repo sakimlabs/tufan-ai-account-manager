@@ -3045,6 +3045,8 @@ let optimisticSwitching: AccountKey | null = null;
 let busy = false;
 let viewMode: "provider" | "groups" = "provider";
 let dashboardOpen = true;
+let pausedInfoKey: { providerId: ProviderId; uuid: string } | null = null;
+let pausedInfoReturnDashboard = true;
 let mobileGroupListOpen = false;
 type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
@@ -3951,6 +3953,7 @@ function waitNextFramePainted(): Promise<void> {
 
 function computeDesktopOverlayShouldHide(): boolean {
   return (
+    Boolean(pausedInfoKey) ||
     (dashboardOpen && desktopTab === "chats") ||
     modal.kind !== "none" ||
     hasActiveExtensionModal() ||
@@ -7662,6 +7665,67 @@ function renderDesktopLeftStageSplitBtn(): string {
   return "";
 }
 
+
+function renderPausedAccountInfo(state: ManagerSnapshot): string {
+  const acc = pausedInfoKey
+    ? state.accounts.find(
+        (a) => a.providerId === pausedInfoKey!.providerId && a.uuid === pausedInfoKey!.uuid
+      )
+    : undefined;
+  if (!acc || !acc.paused) return renderDashboard(state);
+  const prov = state.providers.find((x) => x.id === acc.providerId);
+  const provName = prov ? localizeProviderShortName(prov) : acc.providerId;
+  const direct = usesNativeDirectStage(acc);
+  const loggedIn = acc.authState === "authenticated";
+  const left =
+    typeof acc.quotaPercent === "number"
+      ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
+      : typeof acc.quotaDetail?.planUsedPercent === "number"
+        ? Math.max(0, Math.min(100, 100 - Math.round(acc.quotaDetail.planUsedPercent)))
+        : null;
+  const used =
+    typeof acc.quotaDetail?.planUsedPercent === "number"
+      ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
+      : left !== null
+        ? 100 - left
+        : null;
+  const reset = acc.quotaDetail?.planSubtext ? tBackend(acc.quotaDetail.planSubtext) : "";
+  const ipRisk = computeSameIpRiskMap(state).get(proxyHealthKey(acc.providerId, acc.uuid));
+  const av = resolveAccountAvatarUrl(acc);
+  const cell = (label: string, value: string) =>
+    `<div class="pinfo-cell"><div class="pinfo-label">${label}</div><div class="pinfo-value">${value}</div></div>`;
+  return `
+    <main class="wx-stage pinfo-stage">
+      <div class="pinfo-wrap">
+        <section class="pinfo-card" aria-label="Paused account information">
+          <div class="pinfo-head">
+            <div class="pinfo-avatar ${av ? "has-photo" : ""}">${av ? `<img src="${escapeHtml(av)}" alt="" data-avatar-fallback="${escapeHtml(computeAvatarText(acc))}" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`}</div>
+            <div class="pinfo-title">
+              <h1>${escapeHtml(localizeAccountAlias(acc.alias))}</h1>
+              <div class="pinfo-sub">${escapeHtml(provName)} · ${direct ? "Direct" : "Web"} · ${loggedIn ? "Logged in" : "Logged out"}</div>
+            </div>
+            <span class="pinfo-pill">⏸ Paused</span>
+          </div>
+          <div class="pinfo-grid">
+            ${cell("State", "Paused")}
+            ${cell("Free token left", left !== null ? `${left}%` : "—")}
+            ${cell("Used", used !== null ? `${used}%` : "—")}
+            ${ipRisk ? cell("IP", `${ipRisk.count} same IP`) : ""}
+            ${reset ? cell("Weekly limit reset", escapeHtml(reset)) : ""}
+          </div>
+          <div class="pinfo-quota">
+            <div class="pinfo-quota-head"><span>Quota</span><span>${used !== null ? `${used}% used · ${left}% left` : "—"}</span></div>
+            <div class="pinfo-bar"><div class="pinfo-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="width:${used ?? 0}%"></div></div>
+          </div>
+          <div class="pinfo-actions">
+            <button class="pinfo-resume" data-paused-resume="${escapeHtml(acc.providerId)}|${escapeHtml(acc.uuid)}" type="button">▶ Resume account</button>
+            <button class="pinfo-keep" data-paused-keep="1" type="button">⏸ Keep paused</button>
+          </div>
+        </section>
+      </div>
+    </main>`;
+}
+
 function renderDashboard(state: ManagerSnapshot): string {
   const providers = state.providers.filter((p) => p.enabled);
   const total = state.accounts.length;
@@ -7733,7 +7797,7 @@ function renderDashboard(state: ManagerSnapshot): string {
             .map((a) => {
               const st = statusOf(a);
               if (a.paused) {
-                return `<div class="dash-acc-row static is-paused" title="Paused — press Resume to activate">
+                return `<div class="dash-acc-row is-paused" data-paused-info="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" role="button" tabindex="0" title="View paused account">
               <span class="dash-acc-top"><span class="dash-acc-name"><span class="dash-dot ${st.cls}"></span>${escapeHtml(localizeAccountAlias(a.alias))}</span>
               <span class="dash-acc-status">${st.text}</span></span>
               ${quotaHtml(a)}
@@ -7796,6 +7860,9 @@ function renderDesktopStageArea(
   provider: ProviderInfo,
   isGroupsView: boolean
 ): string {
+  if (pausedInfoKey && desktopTab === "chats") {
+    return renderPausedAccountInfo(state);
+  }
   if (dashboardOpen && desktopTab === "chats") {
     return renderDashboard(state);
   }
@@ -17014,8 +17081,9 @@ function render(): void {
         </div>
       `;
     } else {
-      const mobileBodyHtml =
-        mobileTab === "messages"
+      const mobileBodyHtml = pausedInfoKey
+        ? renderPausedAccountInfo(snapshot)
+        : mobileTab === "messages"
           ? renderMobileMessagesTab(snapshot)
           : mobileTab === "me"
             ? renderMobileMeTab(snapshot)
@@ -17970,11 +18038,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       (a) => a.providerId === targetPid && a.uuid === uuid
     );
     if (latest?.paused) {
-      dashboardOpen = true;
+      pausedInfoReturnDashboard = dashboardOpen;
+      pausedInfoKey = { providerId: targetPid, uuid };
+      dashboardOpen = false;
       render();
       syncDesktopOverlayActive();
       return;
     }
+    pausedInfoKey = null;
     const wasDashboardOpen = dashboardOpen;
     dashboardOpen = false;
     if (modal.kind !== "none" || state.conflicts.length > 0) {
@@ -18465,6 +18536,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
       const targetSwitch = resolveTargetSwitch();
       dashboardOpen = next === "all";
+      pausedInfoKey = null;
       if (
         next !== "all" &&
         chatPlatformFilter === next &&
@@ -18533,6 +18605,48 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelectorAll<HTMLElement>("[data-paused-info]").forEach((el) => {
+    const open = () => {
+      const [pid, uuid] = (el.dataset.pausedInfo || "").split("|");
+      if (pid && uuid) void openAccountSession(pid as ProviderId, uuid);
+    };
+    el.addEventListener("click", (ev) => {
+      if ((ev.target as HTMLElement | null)?.closest("[data-pause-uuid]")) return;
+      open();
+    });
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        open();
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-paused-resume]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const [pid, uuid] = (btn.dataset.pausedResume || "").split("|");
+      if (!pid || !uuid) return;
+      const ok = await callCommand("set_account_paused", {
+        providerId: pid as ProviderId,
+        uuid,
+        paused: false,
+      });
+      if (!ok) return;
+      pausedInfoKey = null;
+      dashboardOpen = false;
+      await openAccountSession(pid as ProviderId, uuid);
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-paused-keep]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      pausedInfoKey = null;
+      dashboardOpen = pausedInfoReturnDashboard;
+      render();
+      syncDesktopOverlayActive();
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-pause-uuid]").forEach((btn) => {
     btn.addEventListener("click", async (ev) => {
       ev.stopPropagation();
@@ -18553,6 +18667,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         render();
         syncDesktopOverlayActive();
       } else if (!nextPaused) {
+        pausedInfoKey = null;
+        dashboardOpen = false;
         await openAccountSession(pid, uuid);
       }
     });
