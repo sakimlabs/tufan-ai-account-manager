@@ -4449,13 +4449,16 @@ interface SidebarQuotaSummary {
   title: string;
 }
 
-function formatCompactSidebarReset(raw: string | null): string {
-  const short = formatShortResetText(raw);
-  if (!short) return "";
-  if (!/(重置|有效|后|天|小时|分|秒|reset|expire|valid|\d)/i.test(short)) {
-    return "";
-  }
-  return short.replace(/^约\s*/, "").trim();
+function providerQuotaLabel(acc: AccountRecord): string {
+  const names: Record<string, string> = {
+    muse: "Muse",
+    dot: "ChatGPT",
+    gemini: "Gemini",
+    claude: "Claude",
+    deepseek: "DeepSeek",
+  };
+  const name = names[acc.providerId] || acc.providerId;
+  return `${name}${usesNativeDirectStage(acc) ? t(" ⚡协议") : t(" · 网页")}`;
 }
 
 function buildSidebarQuotaSummary(
@@ -4479,7 +4482,7 @@ function buildSidebarQuotaSummary(
           ? "low"
           : "normal";
 
-  const resetText = formatCompactSidebarReset(d?.planSubtext ?? null);
+  const resetText = providerQuotaLabel(acc);
 
   if (tone === "limited") {
     const limitedLabel =
@@ -4534,7 +4537,7 @@ function buildSidebarQuotaSummary(
         barPct: extraPct ?? 100,
         wideText: shortExtra,
         narrowText: extraPct !== null ? t("额外 {0}%", extraPct) : t("用额外"),
-        resetText: formatCompactSidebarReset(d.extraSubtext ?? d.planSubtext ?? null),
+        resetText: providerQuotaLabel(acc),
         title:
           [
             d.extraLabel ? tBackend(d.extraLabel) : "",
@@ -4589,7 +4592,7 @@ function buildSidebarQuotaSummary(
     barPct: usedBar,
     wideText: text,
     narrowText: usedBar !== null ? `${usedBar}%` : text,
-    resetText: "",
+    resetText: providerQuotaLabel(acc),
     title: text,
   };
 }
@@ -6778,10 +6781,9 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
           })()}
           <div class="wx-chat-body">
             <div class="wx-chat-top">
-              <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+              <span class="wx-chat-name" title="${escapeHtml(localizeAccountAlias(acc.alias))}">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
               ${renderPauseBadgeHtml(acc)}${proxyWarnBadgeHtml}${ipRiskBadgeHtml}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
@@ -13155,10 +13157,10 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
           })()}
           <div class="wx-chat-body">
             <div class="wx-chat-top">
-              <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+              <span class="wx-chat-name" title="${escapeHtml(localizeAccountAlias(acc.alias))}">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>${renderPauseBadgeHtml(acc)}
+              ${renderPauseBadgeHtml(acc)}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
