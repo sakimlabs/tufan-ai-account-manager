@@ -1,4 +1,4 @@
-- Fixed backup/restore losing login sessions: all accounts' session cookies are now captured, and restore no longer wipes existing sessions.
-- Home dashboard with real app icon, quota used/left, and click-to-fix attention list.
+- New per-account Pause / Resume: pause accounts you are not using (webview closed, no background activity), click to resume logged in.
+- Fixed backup/restore losing login sessions.
+- Home dashboard with quota used/left and click-to-fix attention list.
 - Full application responsive at any window size.
-- ChatGPT and Gemini sign up / sign in inside the app.
