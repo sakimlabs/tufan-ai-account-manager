@@ -2531,6 +2531,7 @@ const ICON_ME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" str
 const ICON_PLUS = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
 const ICON_GRIP_SIX = `<svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.3"/><circle cx="10.5" cy="3.5" r="1.3"/><circle cx="5.5" cy="8" r="1.3"/><circle cx="10.5" cy="8" r="1.3"/><circle cx="5.5" cy="12.5" r="1.3"/><circle cx="10.5" cy="12.5" r="1.3"/></svg>`;
 const ICON_CHAT_BUBBLE = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+const ICON_HOME = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>`;
 const ICON_MORE_DOTS = `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`;
 const ICON_PANEL_LEFT_CLOSE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="14 9 11 12 14 15"/></svg>`;
 const ICON_PANEL_RIGHT_OPEN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/><polyline points="11 9 8 12 11 15"/></svg>`;
@@ -3049,6 +3050,7 @@ let modalReturnStack: ModalMode[] = [];
 let optimisticSwitching: AccountKey | null = null;
 let busy = false;
 let viewMode: "provider" | "groups" = "provider";
+let dashboardOpen = false;
 let mobileGroupListOpen = false;
 type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
@@ -5931,12 +5933,12 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
         ? state.providers.find((x) => x.id === p.id)
         : undefined;
     const unsupported = Boolean(prov && isUnsupportedProvider(prov));
-    const baseTip = p.count > 0 ? `${p.label} (${p.count})` : p.label;
+    const baseTip = p.id === "all" ? "Home" : p.count > 0 ? `${p.label} (${p.count})` : p.label;
     const tip = unsupported ? `${baseTip} · ${t("暂未支持")}` : baseTip;
     let iconInner = "";
     if (p.id === "all") {
       iconInner = `
-        ${ICON_CHAT_BUBBLE}
+        ${ICON_HOME}
         ${unreadTotal > 0 ? `<span class="wx-badge-dot">${unreadTotal > 99 ? "99+" : unreadTotal}</span>` : ""}
       `;
     } else if (p.id === "group") {
@@ -5961,7 +5963,7 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
     return {
       hasAlert: Boolean(p.hasUnread || p.hasAlert || (p.id === "all" && unreadTotal > 0)),
       html: `
-        <button class="wx-rail-btn ${active ? "active" : ""} ${unsupported ? "is-unsupported" : ""}" data-chat-filter="${escapeHtml(p.id)}" title="${escapeHtml(tip)}" type="button" ${unsupported ? `disabled aria-disabled="true"` : ""}>
+        <button class="wx-rail-btn ${active ? "active" : ""} ${unsupported ? "is-unsupported" : ""}" data-chat-filter="${escapeHtml(p.id)}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}" type="button" ${unsupported ? `disabled aria-disabled="true"` : ""}>
           <span class="wx-rail-icon">${iconInner}</span>
         </button>
       `,
@@ -7648,11 +7650,131 @@ function renderDesktopLeftStageSplitBtn(): string {
   return "";
 }
 
+function renderDashboard(state: ManagerSnapshot): string {
+  const providers = state.providers.filter((p) => p.enabled);
+  const total = state.accounts.length;
+  const loggedIn = state.accounts.filter((a) => a.authState === "authenticated").length;
+  const loggedOut = state.accounts.filter((a) => a.authState === "logged_out").length;
+  const isActive = (a: AccountRecord) =>
+    a.authState === "authenticated" && resolveAccountPresence(state, a).state !== "offline";
+  const active = state.accounts.filter(isActive).length;
+  // quotaPercent = % REMAINING; quotaDetail.planUsedPercent = % USED.
+  const usedPctOf = (a: AccountRecord): number | null =>
+    typeof a.quotaDetail?.planUsedPercent === "number"
+      ? Math.max(0, Math.min(100, Math.round(a.quotaDetail.planUsedPercent)))
+      : typeof a.quotaPercent === "number"
+        ? Math.max(0, Math.min(100, 100 - Math.round(a.quotaPercent)))
+        : null;
+  const quotaHtml = (a: AccountRecord): string => {
+    const used = usedPctOf(a);
+    const reset = a.quotaDetail?.planSubtext ? tBackend(a.quotaDetail.planSubtext) : "";
+    const label = a.quotaDetail?.planLabel ? tBackend(a.quotaDetail.planLabel) : "";
+    if (used === null) {
+      const txt = a.quotaText ? tBackend(a.quotaText) : "";
+      return `<span class="dash-acc-quota">${escapeHtml(txt || "—")}</span>`;
+    }
+    const left = 100 - used;
+    const extra = [label, reset].filter(Boolean).join(" · ");
+    return `<span class="dash-acc-quota" title="${escapeHtml(extra)}">${used}% used · <b>${left}% left</b>${reset ? ` · ${escapeHtml(reset)}` : ""}</span>
+      <span class="dash-bar"><span class="dash-bar-fill${used >= 85 ? " warn" : ""}" style="width:${used}%"></span></span>`;
+  };
+  const statusOf = (a: AccountRecord): { text: string; cls: string } =>
+    a.authState === "logged_out"
+      ? { text: "Logged out", cls: "out" }
+      : isActive(a)
+        ? { text: "Active", cls: "ok" }
+        : a.authState === "authenticated"
+          ? { text: "Logged in", cls: "in" }
+          : { text: "Unknown", cls: "unk" };
+  const providerName = (pid: string) => {
+    const p = providers.find((x) => x.id === pid);
+    return p ? localizeProviderShortName(p) : pid;
+  };
+  const issues = state.accounts.filter((a) => {
+    const used = usedPctOf(a);
+    return a.authState === "logged_out" || (used !== null && used >= 85);
+  });
+  const attn = issues.length
+    ? `<div class="dash-attn"><h4>⚠ Needs attention — click to fix</h4>${issues
+        .map((a) => {
+          const used = usedPctOf(a);
+          const out = a.authState === "logged_out";
+          const msg = out ? "Session expired" : `Quota ${used}% used · ${100 - (used ?? 0)}% left`;
+          return `<button class="dash-issue" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button">
+            <span><span class="dash-dot ${out ? "out" : "warn"}"></span><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))} · ${msg}</span>
+            <span class="dash-go">${out ? "Sign in →" : "Open →"}</span></button>`;
+        })
+        .join("")}</div>`
+    : "";
+  const cards = providers
+    .map((p) => {
+      const accs = state.accounts.filter((a) => a.providerId === p.id);
+      const ok = accs.filter((a) => a.authState === "authenticated").length;
+      const act = accs.filter(isActive).length;
+      const out = accs.filter((a) => a.authState === "logged_out").length;
+      const rows = accs.length
+        ? accs
+            .map((a) => {
+              const st = statusOf(a);
+              return `<button class="dash-acc-row" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button" title="Open ${escapeHtml(localizeAccountAlias(a.alias))}">
+              <span class="dash-acc-top"><span class="dash-acc-name"><span class="dash-dot ${st.cls}"></span>${escapeHtml(localizeAccountAlias(a.alias))}</span>
+              <span class="dash-acc-status">${st.text} <span class="dash-chev">›</span></span></span>
+              ${quotaHtml(a)}
+            </button>`;
+            })
+            .join("")
+        : `<div class="dash-acc-row static"><span class="dash-acc-quota">No accounts yet</span></div>`;
+      return `
+        <div class="dash-card">
+          <div class="dash-card-head">
+            <button class="dash-card-main" data-chat-filter="${escapeHtml(p.id)}" type="button" title="Open ${escapeHtml(localizeProviderShortName(p))}">
+              <span class="dash-card-logo">${renderProviderLogo(p, "dash-logo")}</span>
+              <span class="dash-card-name">${escapeHtml(localizeProviderShortName(p))}</span>
+            </button>
+            <span class="dash-badge">${accs.length} account${accs.length === 1 ? "" : "s"}</span>
+          </div>
+          <div class="dash-card-sub">${ok} logged in · ${act} active · ${out} logged out</div>
+          <div class="dash-acc-list">${rows}</div>
+          <button class="dash-card-add" data-dashboard-add="${escapeHtml(p.id)}" type="button">+ Add account</button>
+        </div>`;
+    })
+    .join("");
+  return `
+    <main class="wx-stage">
+      <div class="dash-wrap">
+        <div class="dash-head">
+          <div class="dash-brand"><span class="dash-mark">T</span>
+            <span><h1 class="dash-title">Tufan AI Account Manager</h1>
+            <span class="dash-subtitle">Dashboard · All your AI accounts at a glance</span></span>
+          </div>
+          <span class="dash-pill">● ${active} active now</span>
+        </div>
+        <div class="dash-stats">
+          <div class="dash-stat"><span class="dash-stat-num g">${loggedIn}</span><span class="dash-stat-label">Logged in</span></div>
+          <div class="dash-stat"><span class="dash-stat-num b">${active}</span><span class="dash-stat-label">Active</span></div>
+          <div class="dash-stat"><span class="dash-stat-num r">${loggedOut}</span><span class="dash-stat-label">Logged out</span></div>
+          <div class="dash-stat"><span class="dash-stat-num p">${total}</span><span class="dash-stat-label">Total accounts</span></div>
+        </div>
+        ${attn}
+        <div class="dash-actions">
+          <button class="btn primary" data-dashboard-action="add" type="button">+ Add account</button>
+          <button class="btn" data-dashboard-action="backup" type="button">Backup &amp; Restore</button>
+          <button class="btn" data-dashboard-action="updates" type="button">Check for Updates</button>
+          <button class="btn" data-dashboard-action="settings" type="button">Settings</button>
+        </div>
+        <div class="dash-grid">${cards}</div>
+      </div>
+    </main>`;
+}
+
 function renderDesktopStageArea(
   state: ManagerSnapshot,
   provider: ProviderInfo,
   isGroupsView: boolean
 ): string {
+  if (dashboardOpen && desktopTab === "chats") {
+    return renderDashboard(state);
+  }
   const extTab = findDesktopExtensionTab(desktopTab);
   if (extTab) {
     const extCtx = buildDesktopExtensionContext(state);
@@ -17784,6 +17906,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   };
 
   const openAccountSession = async (targetPid: ProviderId, uuid: string) => {
+    dashboardOpen = false;
     if (modal.kind !== "none" || state.conflicts.length > 0) return;
     clearUnreadForTarget(unreadKeyForAccount(targetPid, uuid));
     touchChatActivity(
@@ -18267,7 +18390,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       };
 
       const targetSwitch = resolveTargetSwitch();
+      dashboardOpen = next === "all";
       if (
+        next !== "all" &&
         chatPlatformFilter === next &&
         !needSwitchFromOtherTab &&
         !leftWasCollapsed &&
@@ -18320,6 +18445,37 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
               : { providerId: targetSwitch.providerId, uuid: targetSwitch.uuid }
           );
         }
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-dash-open]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [pid, uuid] = (btn.dataset.dashOpen || "").split("|");
+      if (pid && uuid) {
+        setChatPlatformFilter(pid as ProviderId);
+        void openAccountSession(pid as ProviderId, uuid);
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-dashboard-add]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.dataset.dashboardAdd as ProviderId | undefined;
+      if (pid) void openAddModalForProvider(pid);
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-dashboard-action]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const action = btn.dataset.dashboardAction;
+      if (action === "add") {
+        desktopQuickMenuOpen = true;
+        render();
+      } else if (action === "backup") {
+        void openSyncModal("file");
+      } else if (action === "updates" || action === "settings") {
+        void openSettingsModal("general");
       }
     });
   });
