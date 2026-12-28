@@ -1,4 +1,4 @@
-- Provider dashboard: clicking Muse, ChatGPT, Gemini, Claude or DeepSeek opens only that provider dashboard with Total, Active, Paused and Need sign in counts.
-- Detailed scrollable account cards with quota, Pause, Resume, Edit and Delete actions.
-- Fully responsive on all devices and window sizes, with no horizontal scrolling.
-- Brighter, clearer text colors for better contrast.
+- Premium glassy Home and provider dashboards with premium Total, Active, Paused and Need sign in stat cards.
+- Quota bar: Used portion orange/red, remaining portion green; Used % in orange and % left in green.
+- Beautiful in both Dark and Light themes; Dark is the default for new installs.
+- Brighter, clearer text and fixed Accent Color swatches showing their real colors.

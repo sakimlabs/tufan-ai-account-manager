@@ -2778,7 +2778,8 @@ function loadSavedThemeMode(): ThemeMode {
   } catch {
     // ignore storage errors
   }
-  return "system";
+  // Fresh installs default to Dark; a saved user choice above is preserved.
+  return "dark";
 }
 
 function effectiveTheme(): "light" | "dark" {
@@ -3911,6 +3912,20 @@ function applyChatOrderReorder(visibleIds: string[], reorderedVisible: string[])
   const merged = baseOrder.map((id) => (visibleSet.has(id) ? reorderedVisible[visCursor++] : id));
   desktopChatOrder = merged;
   saveDesktopChatOrder(merged);
+}
+
+function syncChatOrderForProvider(providerId: string, orderedUuids: string[]): void {
+  const ids = orderedUuids.map((u) => `acc:${providerId}:${u}`);
+  const idSet = new Set(ids);
+  let cursor = 0;
+  const merged = desktopChatOrder.map((id) => (idSet.has(id) ? ids[cursor++] : id));
+  for (const id of ids) if (!merged.includes(id)) merged.push(id);
+  desktopChatOrder = merged;
+  saveDesktopChatOrder(merged);
+}
+async function reorderAccountsPersist(providerId: string, orderedUuids: string[]): Promise<void> {
+  syncChatOrderForProvider(providerId, orderedUuids);
+  await callCommand("reorder_accounts", { providerId, orderedUuids });
 }
 
 const desktopCollapsedGroups = new Set<string>(loadStringSetStorage(DESKTOP_COLLAPSED_GROUPS_KEY));
@@ -6624,8 +6639,8 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
   };
 
   const entries: ChatEntry[] = [];
-  const canDragChatRow = (isPinned: boolean) =>
-    !chatMultiSelectMode && !q && (isPinned || desktopChatSortMode === "manual");
+  const canDragChatRow = (_isPinned: boolean) =>
+    !chatMultiSelectMode && !q;
 
   if (
     effectiveGroupFilter === ACCOUNT_GROUP_ALL &&
@@ -7718,7 +7733,7 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
             ${reset ? cell("Weekly limit reset", escapeHtml(reset)) : ""}
           </div>
           <div class="pinfo-quota">
-            <div class="pinfo-quota-head"><span>Quota</span><span>${used !== null ? `${used}% used · ${left}% left` : "—"}</span></div>
+            <div class="pinfo-quota-head"><span>Quota</span><span>${used !== null ? `<span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : "—"}</span></div>
             <div class="pinfo-bar"><div class="pinfo-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="width:${used ?? 0}%"></div></div>
           </div>
           <div class="pinfo-actions">
@@ -7731,11 +7746,29 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
 }
 
 
+function orderedAccountsForProvider(state: ManagerSnapshot, providerId: string): AccountRecord[] {
+  const idx = new Map<string, number>();
+  desktopChatOrder.forEach((id, i) => idx.set(id, i));
+  return state.accounts.filter((a) => a.providerId === providerId)
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => {
+      const xp = desktopPinnedIds.has(`acc:${x.a.providerId}:${x.a.uuid}`);
+      const yp = desktopPinnedIds.has(`acc:${y.a.providerId}:${y.a.uuid}`);
+      if (xp !== yp) return xp ? -1 : 1;
+      const xi = idx.get(`acc:${x.a.providerId}:${x.a.uuid}`);
+      const yi = idx.get(`acc:${y.a.providerId}:${y.a.uuid}`);
+      if (xi !== undefined && yi !== undefined) return xi - yi;
+      if (xi !== undefined) return -1;
+      if (yi !== undefined) return 1;
+      return x.i - y.i;
+    }).map((x) => x.a);
+}
+
 function renderProviderDashboard(state: ManagerSnapshot, providerId: string): string {
   const prov = state.providers.find((x) => x.id === providerId && x.enabled);
   if (!prov) return renderDashboard(state);
   const name = localizeProviderShortName(prov);
-  const accs = state.accounts.filter((a) => a.providerId === providerId);
+  const accs = orderedAccountsForProvider(state, providerId);
   const isActive = (a: AccountRecord) =>
     !a.paused && a.authState === "authenticated" && resolveAccountPresence(state, a).state !== "offline";
   const active = accs.filter(isActive).length;
@@ -7756,7 +7789,7 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
       <div class="pdash-card-top">
         <span class="pdash-avatar">${av ? `<img src="${escapeHtml(av)}" alt="" data-avatar-fallback="${escapeHtml(computeAvatarText(a))}" />` : escapeHtml(computeAvatarText(a))}</span>
         <span class="pdash-card-name"><b>${escapeHtml(localizeAccountAlias(a.alias))}</b>
-        <span>${statusOf(a)}${used !== null ? ` · Used ${used}% · ${left}% left` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}</span></span>
+        <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}</span></span>
       </div>
       <div class="pdash-bar"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="width:${used ?? 0}%"></div></div>
       <div class="pdash-acts">
@@ -7774,10 +7807,10 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
       <button class="btn primary pdash-add" data-dashboard-add="${escapeHtml(prov.id)}" type="button">＋ Add account</button>
     </div>
     <div class="dash-stats">
-      <div class="dash-stat"><span class="dash-stat-num">${accs.length}</span><span class="dash-stat-label">Total accounts</span></div>
-      <div class="dash-stat"><span class="dash-stat-num">${active}</span><span class="dash-stat-label">Active accounts</span></div>
-      <div class="dash-stat"><span class="dash-stat-num">${paused}</span><span class="dash-stat-label">Paused accounts</span></div>
-      <div class="dash-stat warn"><span class="dash-stat-num">${needSignIn}</span><span class="dash-stat-label">Need sign in</span></div>
+      <div class="dash-stat"><span class="dash-stat-num">${accs.length}</span><span class="dash-stat-label">👥 Total accounts</span></div>
+      <div class="dash-stat"><span class="dash-stat-num">${active}</span><span class="dash-stat-label">● Active accounts</span></div>
+      <div class="dash-stat"><span class="dash-stat-num">${paused}</span><span class="dash-stat-label">⏸ Paused accounts</span></div>
+      <div class="dash-stat warn"><span class="dash-stat-num">${needSignIn}</span><span class="dash-stat-label">⚠ Need sign in</span></div>
     </div>
     <div class="pdash-list">${cards}</div>
   </div></main>`;
@@ -7815,7 +7848,7 @@ function renderDashboard(state: ManagerSnapshot): string {
     : "";
   const cards = providers
     .map((p) => {
-      const accs = state.accounts.filter((a) => a.providerId === p.id);
+      const accs = orderedAccountsForProvider(state, p.id);
       const act = accs.filter(isActive).length;
       const out = accs.filter((a) => !a.paused && a.authState === "logged_out").length;
       const pau = accs.filter((a) => a.paused).length;
@@ -7863,10 +7896,10 @@ function renderDashboard(state: ManagerSnapshot): string {
           <span class="dash-pill">● ${active} active now</span>
         </div>
         <div class="dash-stats">
-          <div class="dash-stat"><span class="dash-stat-num">${total}</span><span class="dash-stat-label">Total accounts</span></div>
-          <div class="dash-stat"><span class="dash-stat-num">${active}</span><span class="dash-stat-label">Active accounts</span></div>
-          <div class="dash-stat"><span class="dash-stat-num">${pausedCount}</span><span class="dash-stat-label">Paused accounts</span></div>
-          <div class="dash-stat warn"><span class="dash-stat-num">${loggedOut}</span><span class="dash-stat-label">Need sign in</span></div>
+          <div class="dash-stat"><span class="dash-stat-num">${total}</span><span class="dash-stat-label">👥 Total accounts</span></div>
+          <div class="dash-stat"><span class="dash-stat-num">${active}</span><span class="dash-stat-label">● Active accounts</span></div>
+          <div class="dash-stat"><span class="dash-stat-num">${pausedCount}</span><span class="dash-stat-label">⏸ Paused accounts</span></div>
+          <div class="dash-stat warn"><span class="dash-stat-num">${loggedOut}</span><span class="dash-stat-label">⚠ Need sign in</span></div>
         </div>
         ${attn}
         <div class="dash-actions">
@@ -10949,7 +10982,7 @@ ${!isMobile ? `
         <div class="appearance-swatches">
           ${ACCENT_PRESETS.map((p) => {
             const selected = appearanceConfig.accent.toLowerCase() === p.color.toLowerCase();
-            return `<button class="appearance-swatch ${selected ? "active" : ""}" style="--swatch:${p.color};background-color:${p.color};" title="${escapeHtml(p.label)} (${p.color})" aria-label="${escapeHtml(p.label)}" aria-pressed="${selected ? "true" : "false"}" data-appearance-accent="${p.color}" type="button">${selected ? "✓" : ""}</button>`;
+            return `<button class="appearance-swatch sw-${p.color.slice(1)} ${selected ? "active" : ""}" style="--swatch:${p.color};background-color:${p.color} !important;" title="${escapeHtml(p.label)} (${p.color})" aria-label="${escapeHtml(p.label)}" aria-pressed="${selected ? "true" : "false"}" data-appearance-accent="${p.color}" type="button"><span class="appearance-swatch-dot" style="background-color:${p.color} !important;">${selected ? "✓" : ""}</span></button>`;
           }).join("")}
           <label class="appearance-custom-color-label ${ACCENT_PRESETS.some((p) => p.color.toLowerCase() === appearanceConfig.accent.toLowerCase()) ? "" : "active"}" title="Custom color (${escapeHtml(appearanceConfig.accent)})" aria-label="Custom color">
             ${ACCENT_PRESETS.some((p) => p.color.toLowerCase() === appearanceConfig.accent.toLowerCase()) ? "" : '<span class="appearance-custom-check">✓</span>'}
@@ -19297,7 +19330,23 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       reorderedVisible.splice(insertBefore ? toVis : toVis + 1, 0, srcId);
 
       applyChatOrderReorder(visibleIds, reorderedVisible);
-      rerenderPreservingScroll();
+      const accParts = srcId.startsWith("acc:") ? srcId.split(":") : null;
+      if (accParts && accParts.length >= 3) {
+        const pid = accParts[1];
+        desktopChatSortMode = "manual";
+        saveDesktopChatSortMode("manual");
+        const visibleAccUuids = reorderedVisible
+          .filter((id) => id.startsWith(`acc:${pid}:`))
+          .map((id) => id.split(":").slice(2).join(":"));
+        const visibleSet = new Set(visibleAccUuids);
+        let cursor = 0;
+        const fullOrdered = state.accounts
+          .filter((a) => a.providerId === pid)
+          .map((a) => (visibleSet.has(a.uuid) ? visibleAccUuids[cursor++] : a.uuid));
+        void reorderAccountsPersist(pid, fullOrdered);
+      } else {
+        rerenderPreservingScroll();
+      }
     });
 
     row.addEventListener("dragend", () => {
@@ -19307,6 +19356,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         .forEach((el) => el.classList.remove("dragging", "drag-over-top", "drag-over-bottom"));
     });
   });
+
 
   document.querySelectorAll<HTMLElement>("[data-desktop-pin-id]").forEach((btn) => {
     btn.addEventListener("click", (ev) => {
@@ -23328,10 +23378,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       }
       return;
     }
-    await callCommand("reorder_accounts", {
-      providerId: provider.id,
-      orderedUuids,
-    });
+    await reorderAccountsPersist(provider.id, orderedUuids);
   });
 
   const openOfficial = async () => {
@@ -24464,10 +24511,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const targetIdx = dir === "up" ? idx - 1 : idx + 1;
       if (targetIdx < 0 || targetIdx >= ordered.length) return;
       [ordered[idx], ordered[targetIdx]] = [ordered[targetIdx], ordered[idx]];
-      await callCommand("reorder_accounts", {
-        providerId: targetPid,
-        orderedUuids: ordered,
-      });
+      await reorderAccountsPersist(targetPid, ordered);
     });
   });
 
@@ -24541,10 +24585,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       ordered.splice(insertBefore ? toIdx : toIdx + 1, 0, srcUuid);
       draggingAccountUuid = null;
       draggingAccountProviderId = null;
-      await callCommand("reorder_accounts", {
-        providerId: targetPid,
-        orderedUuids: ordered,
-      });
+      await reorderAccountsPersist(targetPid, ordered);
     });
 
     row.addEventListener("dragend", () => {
@@ -24708,10 +24749,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           orderedUuids.length === origUuids.length &&
           orderedUuids.some((u, i) => u !== origUuids[i])
         ) {
-          await callCommand("reorder_accounts", {
-            providerId: pid,
-            orderedUuids,
-          });
+          await reorderAccountsPersist(pid, orderedUuids);
         }
       };
 
