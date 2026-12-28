@@ -2280,7 +2280,7 @@ export const english = {
   "两次输入的新密码不一致": "The new passwords do not match",
   "请输入已验证邮箱": "Please enter your verified email",
   "请输入 6 位数字验证码": "Please enter the 6-digit verification code",
-  "重要提示：端到端加密口令非常重要，仅在本机用于加解密，服务端不会保存且无法找回，请务必自行妥善牢记！": "Important: Your E2EE sync passphrase is used only on your devices and is never stored on the server. It cannot be recovered if forgotten—please save it securely!",
+  "重要提示：端到端加密口令非常重要，仅在本机用于加解密，服务端不会保存且无法找回，请务必自行妥善牢记！": "Important: your backup passphrase encrypts this file on your device only. It is never stored anywhere and cannot be recovered if forgotten — keep it safe.",
   "重置加密口令": "Reset E2EE Passphrase",
   "重置会清空云端旧密文并启用新口令；保留勾选下方选项将用新口令把本机当前数据重新加密上传（本机数据不会丢失），其他设备需改用新口令重新拉取。": "Resetting clears old cloud ciphertext and enables a new passphrase. Keep the checkbox below checked to re-encrypt and upload your local data (local data is never deleted). Other devices must switch to the new passphrase to pull again.",
   "输入新的端到端加密口令（至少 4 位）": "New E2EE passphrase (at least 4 characters)",

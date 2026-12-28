@@ -9637,7 +9637,7 @@ function renderPwFieldHtml(
 }
 
 function renderSyncE2eeWarnHtml(): string {
-  return `<div class="sync-e2ee-warn-box">${tHtml("重要提示：端到端加密口令非常重要，仅在本机用于加解密，服务端不会保存且无法找回，请务必自行妥善牢记！")}</div>`;
+  return `<div class="sync-e2ee-warn-box">Important: your backup passphrase encrypts this file on your device only. It is never stored anywhere and cannot be recovered if forgotten — keep it safe.</div>`;
 }
 
 export function renderSyncResetE2eeHtml(
@@ -10253,9 +10253,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="sync-ops-row">
               <button id="sync-file-pick-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>Choose backup file</button>
             </div>
-            <input id="sync-file-picker" class="sync-file-input" type="file" accept=".maam,.json,application/json,text/plain" ${busyAny ? "disabled" : ""} />
-            ${modal.fileImportFileName ? `<div class="modal-hint">${tHtml("已读取文件：{0}", escapeHtml(modal.fileImportFileName))}${modal.fileImportJsonDraft.length > 262144 ? ` (${(modal.fileImportJsonDraft.length / (1024 * 1024)).toFixed(1)} MB)` : ""}</div>` : ""}
-            <textarea id="sync-file-import-json" class="modal-textarea compact-cookie-textarea" rows="3" placeholder="${modal.fileImportFileName && modal.fileImportJsonDraft.length > 262144 ? tHtml("已从文件载入大体积备份，直接输入口令点击「解密并导入」即可") : tHtml("或直接在此粘贴 .maam 加密备份全文")}" spellcheck="false" ${busyAny ? "disabled" : ""}>${modal.fileImportFileName && modal.fileImportJsonDraft.length > 262144 ? "" : escapeHtml(modal.fileImportJsonDraft)}</textarea>
+            <input id="sync-file-picker" class="sync-file-input" type="file" hidden style="display:none" accept=".maam,.json,application/json,text/plain" ${busyAny ? "disabled" : ""} />
+            ${modal.fileImportFileName ? `<div class="modal-hint">File loaded: ${escapeHtml(modal.fileImportFileName)}${modal.fileImportJsonDraft.length > 262144 ? ` (${(modal.fileImportJsonDraft.length / (1024 * 1024)).toFixed(1)} MB)` : ""}</div>` : ""}
             <div class="sync-inline-row">
               <input id="sync-file-import-pass" class="modal-input" type="password" maxlength="128" placeholder="${tHtml("输入备份时的解密口令")}" value="${escapeHtml(modal.fileImportPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
               <button id="sync-file-import-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.fileImportBusy ? "Restoring..." : "Restore backup"}</button>
@@ -22816,6 +22815,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#sync-file-import-btn")?.addEventListener("click", async () => {
     const cur = modal;
     if (cur.kind !== "sync" || cur.fileImportBusy) return;
+    if (!cur.fileImportJsonDraft.trim()) {
+      cur.error = "Choose a backup file first.";
+      render();
+      return;
+    }
+    if (cur.fileImportPassDraft.trim().length < 4) {
+      cur.error =
+        "Enter the backup passphrase (at least 4 characters) used when creating this backup.";
+      render();
+      document.querySelector<HTMLInputElement>("#sync-file-import-pass")?.focus();
+      return;
+    }
     cur.fileImportBusy = true;
     cur.error = undefined;
     cur.importSummary = null;
