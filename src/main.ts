@@ -4623,7 +4623,7 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
   if (!summary) return "";
   const barHtml =
     summary.barPct !== null
-      ? `<span class="wx-quota-bar ${summary.tone}"><i style="width:${summary.barPct}%"></i></span>`
+      ? `<span class="wx-quota-bar ${summary.tone}"><i style="--used:${summary.barPct}%;width:${summary.barPct}%"></i></span>`
       : "";
   const resetHtml = summary.resetText
     ? `<span class="wx-quota-reset">${escapeHtml(summary.resetText)}</span>`
@@ -7734,7 +7734,7 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
           </div>
           <div class="pinfo-quota">
             <div class="pinfo-quota-head"><span>Quota</span><span>${used !== null ? `<span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : "—"}</span></div>
-            <div class="pinfo-bar"><div class="pinfo-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="width:${used ?? 0}%"></div></div>
+            <div class="pinfo-bar"><div class="pinfo-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="--used:${used ?? 0}%;width:${used ?? 0}%"></div></div>
           </div>
           <div class="pinfo-actions">
             <button class="pinfo-resume" data-paused-resume="${escapeHtml(acc.providerId)}|${escapeHtml(acc.uuid)}" type="button">▶ Resume account</button>
@@ -7791,7 +7791,7 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
         <span class="pdash-card-name"><b>${escapeHtml(localizeAccountAlias(a.alias))}</b>
         <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}</span></span>
       </div>
-      <div class="pdash-bar"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="width:${used ?? 0}%"></div></div>
+      <div class="pdash-bar"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="--used:${used ?? 0}%;width:${used ?? 0}%"></div></div>
       <div class="pdash-acts">
         <button class="pdash-btn" data-provider-id="${escapeHtml(a.providerId)}" data-pause-uuid="${escapeHtml(a.uuid)}" data-pause-next="1" type="button" ${a.paused ? "disabled" : ""}>⏸ Pause</button>
         <button class="pdash-btn" data-provider-id="${escapeHtml(a.providerId)}" data-pause-uuid="${escapeHtml(a.uuid)}" data-pause-next="0" type="button" ${a.paused ? "" : "disabled"}>▶ Resume</button>
@@ -9270,7 +9270,7 @@ function renderQuotaDetailPanel(
       : null;
   const barHtml =
     clamped !== null
-      ? `<div class="quota-bar-track ${status}"><div class="quota-bar-fill ${status} ${clamped > 0 ? "has-fill" : ""}" style="width:${clamped}%"></div></div>`
+      ? `<div class="quota-bar-track ${status}"><div class="quota-bar-fill ${status} ${clamped > 0 ? "has-fill" : ""}" style="--used:${clamped}%;width:${clamped}%"></div></div>`
       : `<div class="quota-compact-spacer"></div>`;
 
   const rawReset = tBackend(detail.planSubtext ?? "");

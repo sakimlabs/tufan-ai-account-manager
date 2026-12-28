@@ -1,4 +1,5 @@
 - Premium glassy Home and provider dashboards with premium Total, Active, Paused and Need sign in stat cards.
-- Quota bar: Used portion orange/red, remaining portion green; Used % in orange and % left in green.
-- Beautiful in both Dark and Light themes; Dark is the default for new installs.
+- Drag and drop accounts in the left list to set their serial order for every provider; dashboards show the same order.
+- Quota bar fixed: the orange/red portion matches Used % and the remaining portion stays green; Used % in orange and % left in green.
+- Clean white premium Light theme for dashboards, About and Settings with clear contrast; Dark remains the default for new installs.
 - Brighter, clearer text and fixed Accent Color swatches showing their real colors.
