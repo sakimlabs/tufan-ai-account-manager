@@ -2107,11 +2107,24 @@ impl SessionManager {
       let json = platform::format_exported_cookies_json(&specs, (now_ms() / 1000) as i64);
       platform::mobile::copy_profile_cookie(app, &key.uuid, url.as_str(), Some(json)).await
     }
-    #[cfg(not(any(target_os = "macos", windows, mobile)))]
+    #[cfg(target_os = "linux")]
+    {
+      let allowed_hosts = spec.cookie_hosts();
+      drop(locked);
+      let specs = self
+        .read_linux_cookie_specs_for_hosts(app, &key, allowed_hosts)
+        .await?;
+      if specs.is_empty() {
+        return Err("No cookies to copy for this account. Sign in first.".to_string());
+      }
+      let json = platform::format_exported_cookies_json(&specs, (now_ms() / 1000) as i64);
+      platform::write_cookie_clipboard(app, json).await
+    }
+    #[cfg(not(any(target_os = "macos", windows, mobile, target_os = "linux")))]
     {
       drop(locked);
       let _ = (app, url);
-      Err("当前平台不支持复制 Cookie".to_string())
+      Err("Copying cookies is not supported on this platform.".to_string())
     }
   }
 

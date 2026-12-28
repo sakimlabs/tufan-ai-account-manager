@@ -3677,7 +3677,7 @@ pub async fn read_macos_cookie_specs_for_hosts(
   res?
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub async fn write_cookie_clipboard(app: &tauri::AppHandle, header: String) -> Result<(), String> {
   #[cfg(target_os = "macos")]
   use arboard::SetExtApple;
@@ -3685,21 +3685,24 @@ pub async fn write_cookie_clipboard(app: &tauri::AppHandle, header: String) -> R
   use arboard::SetExtWindows;
 
   if header.is_empty() {
-    return Err("该账号暂无可复制的 Cookie，请先登录".to_string());
+    return Err("No cookies to copy for this account. Sign in first.".to_string());
   }
   let (sender, receiver) = tokio::sync::oneshot::channel();
   app
     .run_on_main_thread(move || {
       let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+        #[cfg(any(target_os = "macos", windows))]
         let text = clipboard.set().exclude_from_history();
         #[cfg(windows)]
         let text = text.exclude_from_cloud().exclude_from_monitoring();
+        #[cfg(target_os = "linux")]
+        let text = clipboard.set();
         text.text(header)
       });
-      let _ = sender.send(result.map_err(|_| "无法写入系统剪贴板，请重试".to_string()));
+      let _ = sender.send(result.map_err(|_| "Could not write to the system clipboard. Try again.".to_string()));
     })
-    .map_err(|_| "无法写入系统剪贴板，请重试".to_string())?;
-  receiver.await.map_err(|_| "写入系统剪贴板中断".to_string())?
+    .map_err(|_| "Could not write to the system clipboard. Try again.".to_string())?;
+  receiver.await.map_err(|_| "Clipboard write was interrupted.".to_string())?
 }
 
 const SESSION_COOKIE_FALLBACK_MAX_AGE_SECS: i64 = 7 * 86_400;

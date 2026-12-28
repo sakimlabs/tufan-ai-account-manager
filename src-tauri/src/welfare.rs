@@ -15,7 +15,7 @@ const PRO_PUBLIC_KEY_B64: &str = match option_env!("TUFAN_PRO_PUBLIC_KEY_B64") {
 };
 
 const SPONSORS_SIGN_PREFIX: &str = "DHSPN1";
-static UI_ENGLISH: AtomicBool = AtomicBool::new(false);
+static UI_ENGLISH: AtomicBool = AtomicBool::new(true);
 
 pub fn set_ui_language(english: bool) {
   UI_ENGLISH.store(english, Ordering::Relaxed);

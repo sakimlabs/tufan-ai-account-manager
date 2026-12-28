@@ -29880,11 +29880,11 @@ async function bootstrap(): Promise<void> {
       );
       if (inputEl) {
         const tpl = [
-          "请帮我设计一个叠号创意工作台工作流，并用以下格式输出 JSON：",
+          "Please design a Tufan creative workflow for me and output JSON in this format:",
           "```tufan-workflow",
-          '{"name":"工作流名称","nodes":[{"key":"n1","kind":"text","title":"脚本","prompt":"..."},{"key":"n2","kind":"ai_image","title":"出图","prompt":"...","candidate_count":2,"aspect_ratio":"9:16"},{"key":"n3","kind":"ai_video","title":"图生视频","prompt":"...","duration_secs":10,"aspect_ratio":"9:16"},{"key":"n4","kind":"export","title":"导出"}],"edges":[{"from":"n1","to":"n2"},{"from":"n2","to":"n3"},{"from":"n3","to":"n4"}]}',
+          '{"name":"Workflow name","nodes":[{"key":"n1","kind":"text","title":"Script","prompt":"..."},{"key":"n2","kind":"ai_image","title":"Image","prompt":"...","candidate_count":2,"aspect_ratio":"9:16"},{"key":"n3","kind":"ai_video","title":"Video","prompt":"...","duration_secs":10,"aspect_ratio":"9:16"},{"key":"n4","kind":"export","title":"Export"}],"edges":[{"from":"n1","to":"n2"},{"from":"n2","to":"n3"},{"from":"n3","to":"n4"}]}',
           "```",
-          "我的需求是：",
+          "My requirements:",
         ].join("\n");
         inputEl.value = inputEl.value.trim() ? `${inputEl.value.trim()}\n\n${tpl}` : tpl;
         inputEl.dispatchEvent(new Event("input", { bubbles: true }));

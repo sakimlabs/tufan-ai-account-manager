@@ -1297,7 +1297,7 @@ impl SessionManager {
       auto_approve: AtomicBool::new(initial_auto_approve),
       ui_zoom_percent: AtomicU16::new(initial_ui_zoom),
       main_window_focused: AtomicBool::new(true),
-      ui_english: AtomicBool::new(false),
+      ui_english: AtomicBool::new(true),
       notification_seq: std::sync::atomic::AtomicI32::new(100),
       notification_targets: std::sync::Mutex::new(HashMap::new()),
       alerted_account_states: std::sync::Mutex::new(HashSet::new()),
@@ -2194,7 +2194,8 @@ impl SessionManager {
   }
 
   fn notification_text<'a>(&self, chinese: &'a str, english: &'a str) -> &'a str {
-    if self.ui_english.load(Ordering::Relaxed) { english } else { chinese }
+    let _ = chinese;
+    english
   }
 
   #[cfg_attr(not(has_local_extensions), allow(dead_code))]
@@ -2205,8 +2206,8 @@ impl SessionManager {
       return match (has_media, english) {
         (true, true) => "[Image or attachment received]",
         (false, true) => "New reply received",
-        (true, false) => "[收到图片/附件回复]",
-        (false, false) => "收到新回复",
+        (true, false) => "[Image or attachment received]",
+        (false, false) => "New reply received",
       }.to_string();
     }
     let mut chars = trimmed.chars();

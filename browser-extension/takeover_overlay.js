@@ -134,7 +134,6 @@
   function show(state = {}) {
     const root = ensureMounted();
     const takeover = state.mode === "takeover";
-    const isEn = true; // English-only UI
     const frame = root.getElementById("dh-frame");
     const bar = root.getElementById("dh-bar");
     const label = root.getElementById("dh-label");
@@ -147,15 +146,11 @@
     label.textContent =
       state.label ||
       (takeover
-        ? isEn
-          ? "AI paused — take over directly in the page"
-          : "已暂停 AI，你可直接操作页面"
-        : isEn
-        ? "Tufan AI controlling page…"
-        : "叠号 AI 正在操控…");
-    takeBtn.textContent = isEn ? "Take Over" : "人工接管";
-    resBtn.textContent = isEn ? "Hand Back to AI" : "交还 AI 继续";
-    stopBtn.textContent = isEn ? "Stop" : "停止";
+        ? "AI paused — take over directly in the page"
+        : "Tufan AI controlling page…");
+    takeBtn.textContent = "Take Over";
+    resBtn.textContent = "Hand Back to AI";
+    stopBtn.textContent = "Stop";
     takeBtn.style.display = takeover ? "none" : "inline-block";
     resBtn.style.display = takeover ? "inline-block" : "none";
   }

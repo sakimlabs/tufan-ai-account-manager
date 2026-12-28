@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>用于在 AI 助手页面中进行实时语音对话</string>
+  <string>Used for real-time voice conversations on AI assistant pages</string>
   <key>NSCameraUsageDescription</key>
-  <string>用于在 AI 助手页面中进行视频通话或扫码</string>
+  <string>Used for video calls or QR code scanning on AI assistant pages</string>
 </dict>
 </plist>
