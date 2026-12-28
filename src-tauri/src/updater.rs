@@ -357,6 +357,18 @@ fn build_http_client(user_agent: &str, timeout_secs: u64) -> Result<reqwest::Cli
     .map_err(|e| format!("Failed to create network client: {e}"))
 }
 
+/// Append a cache-busting query so a replaced same-version release is never
+/// read from a CDN/browser cache (stale latest.json vs fresh SHA256SUMS.txt
+/// caused checksum-mismatch cancellations).
+fn cache_busted(url: &str) -> String {
+  let ms = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_millis())
+    .unwrap_or(0);
+  let sep = if url.contains('?') { '&' } else { '?' };
+  format!("{url}{sep}t={ms}")
+}
+
 async fn fetch_text_with_status(
   app: &AppHandle,
   url: &str,
@@ -367,7 +379,10 @@ async fn fetch_text_with_status(
   {
     let _ = app;
     let client = build_http_client(user_agent, 25)?;
-    let mut req = client.get(url);
+    let mut req = client
+      .get(url)
+      .header("Cache-Control", "no-cache")
+      .header("Pragma", "no-cache");
     if let Some(acc) = accept {
       req = req.header("Accept", acc);
     }
@@ -584,7 +599,7 @@ pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, Str
   }
 
   if let Ok((200..=299, body)) =
-    fetch_text_with_status(app, LATEST_MANIFEST_URL, &user_agent, Some("application/json")).await
+    fetch_text_with_status(app, &cache_busted(LATEST_MANIFEST_URL), &user_agent, Some("application/json")).await
   {
     if let Ok(manifest) = serde_json::from_value::<LatestManifest>(
       serde_json::from_str::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null),
@@ -597,7 +612,7 @@ pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, Str
 
   let (status, body) = fetch_text_with_status(
     app,
-    GITHUB_LATEST_API_URL,
+    &cache_busted(GITHUB_LATEST_API_URL),
     &user_agent,
     Some("application/vnd.github+json"),
   )
@@ -1112,7 +1127,7 @@ async fn resolve_expected_sha256(
     seg.pop().push("SHA256SUMS.txt");
   }
   let (status, body) =
-    fetch_text_with_status(app, sums_url.as_str(), user_agent, Some("text/plain")).await?;
+    fetch_text_with_status(app, &cache_busted(sums_url.as_str()), user_agent, Some("text/plain")).await?;
   if !(200..=299).contains(&status) {
     return Err(format!(
       "Could not download SHA256SUMS.txt to verify the update (HTTP {status}). Update cancelled."
@@ -1240,7 +1255,13 @@ pub async fn download_update(
   let _guard = UpdateLockGuard::try_acquire()?;
   let current_version = app.package_info().version.to_string();
   let user_agent = format!("tufan-ai-account-manager/{current_version}");
-  let expected_sha = resolve_expected_sha256(app, &req, &validated_url, &user_agent).await?;
+  let expected_sha = resolve_expected_sha256(app, &req, &validated_url, &user_agent)
+    .await
+    .map_err(|err| {
+      #[cfg(desktop)]
+      emit_progress(app, "error", 0, None, None, &err);
+      err
+    })?;
   let fallback_name = default_filename_for_platform(&req.version, validated_url.as_str());
   let filename = sanitize_filename(req.filename.as_deref(), &fallback_name);
 
@@ -1303,7 +1324,13 @@ pub async fn install_downloaded_update(
   let _guard = UpdateLockGuard::try_acquire()?;
   let current_version = app.package_info().version.to_string();
   let user_agent = format!("tufan-ai-account-manager/{current_version}");
-  let expected_sha = resolve_expected_sha256(app, &req, &validated_url, &user_agent).await?;
+  let expected_sha = resolve_expected_sha256(app, &req, &validated_url, &user_agent)
+    .await
+    .map_err(|err| {
+      #[cfg(desktop)]
+      emit_progress(app, "error", 0, None, None, &err);
+      err
+    })?;
   let fallback_name = default_filename_for_platform(&req.version, validated_url.as_str());
   let filename = sanitize_filename(req.filename.as_deref(), &fallback_name);
 

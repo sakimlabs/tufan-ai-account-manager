@@ -9459,6 +9459,51 @@ function formatProgressSummary(evt: UpdateProgressEvent): string {
   return pct || transferred;
 }
 
+// A failed verification must never sit next to a stale "downloaded and
+// verified" success: clear every success marker whenever an error lands.
+function clearUpdateSuccessState(): void {
+  updateState.outcomeStatus = null;
+  updateState.outcomeMessage = null;
+  updateState.progress = null;
+  updateState.downloadedVersion = null;
+  lastRenderedUpdateStage = null;
+}
+
+function setUpdateError(err: unknown): void {
+  clearUpdateSuccessState();
+  updateState.error = String(err);
+}
+
+// Re-fetch latest.json (backend cache-busts it) before download/install so a
+// same-version release whose assets were replaced self-heals instead of
+// verifying against a stale manifest checksum.
+async function refreshUpdateManifest(): Promise<boolean> {
+  const prev = updateState.result;
+  updateState.checking = true;
+  try {
+    const res = await invoke<UpdateCheckResult>("check_for_updates");
+    const changed =
+      !prev ||
+      prev.latestVersion !== res.latestVersion ||
+      prev.downloadUrl !== res.downloadUrl ||
+      prev.sha256 !== res.sha256 ||
+      prev.filename !== res.filename;
+    updateState.result = res;
+    updateState.lastCheckedAt = Date.now();
+    updateState.lastFailedAt = 0;
+    if (changed) {
+      clearUpdateSuccessState();
+    }
+    return Boolean(res.hasUpdate && res.downloadUrl);
+  } catch (err) {
+    updateState.lastFailedAt = Date.now();
+    setUpdateError(err);
+    return false;
+  } finally {
+    updateState.checking = false;
+  }
+}
+
 async function runCheckForUpdates(silent: boolean): Promise<void> {
   if (updateState.checking || updateState.installing) return;
   updateState.checking = true;
@@ -9472,6 +9517,16 @@ async function runCheckForUpdates(silent: boolean): Promise<void> {
   }
   try {
     const res = await invoke<UpdateCheckResult>("check_for_updates");
+    const prev = updateState.result;
+    if (
+      prev &&
+      (prev.latestVersion !== res.latestVersion ||
+        prev.downloadUrl !== res.downloadUrl ||
+        prev.sha256 !== res.sha256 ||
+        prev.filename !== res.filename)
+    ) {
+      clearUpdateSuccessState();
+    }
     updateState.result = res;
     updateState.error = null;
     updateState.lastCheckedAt = Date.now();
@@ -9490,7 +9545,7 @@ async function runCheckForUpdates(silent: boolean): Promise<void> {
   } catch (err) {
     updateState.lastFailedAt = Date.now();
     if (!silent) {
-      updateState.error = String(err);
+      setUpdateError(err);
     }
   } finally {
     updateState.checking = false;
@@ -9551,9 +9606,11 @@ async function runDownloadUpdate(): Promise<void> {
     updateState.outcomeMessage = outcome.message;
     if (outcome.status === "ready" || outcome.status === "downloaded") {
       updateState.downloadedVersion = res.latestVersion;
+    } else {
+      clearUpdateSuccessState();
     }
   } catch (err) {
-    updateState.error = String(err);
+    setUpdateError(err);
   } finally {
     updateState.downloading = false;
     rerenderPreservingScroll();
@@ -9561,9 +9618,18 @@ async function runDownloadUpdate(): Promise<void> {
 }
 
 async function runInstallDownloadedUpdate(): Promise<void> {
+  if (updateState.checking || updateState.downloading || updateState.installing) return;
+  // Always re-fetch the manifest first: if the release assets were replaced
+  // (same version rebuilt), the fresh checksum is what gets verified.
+  const hadError = Boolean(updateState.error);
+  updateState.error = null;
+  if (!(await refreshUpdateManifest())) {
+    rerenderPreservingScroll();
+    return;
+  }
   const res = updateState.result;
-  if (!res?.downloadUrl || updateState.checking || updateState.downloading || updateState.installing) return;
-  if (updateState.downloadedVersion !== res.latestVersion) {
+  if (!res?.downloadUrl) return;
+  if (hadError || updateState.downloadedVersion !== res.latestVersion) {
     await runDownloadUpdate();
     if (updateState.downloadedVersion !== res.latestVersion) return;
   }
@@ -9582,7 +9648,7 @@ async function runInstallDownloadedUpdate(): Promise<void> {
     updateState.outcomeStatus = outcome.status;
     updateState.outcomeMessage = outcome.message;
   } catch (err) {
-    updateState.error = String(err);
+    setUpdateError(err);
   } finally {
     updateState.installing = false;
     rerenderPreservingScroll();
@@ -10119,6 +10185,7 @@ function renderUpdateModal(): string {
 
   const prog = updateState.progress;
   const showProgress =
+    !updateState.error &&
     prog &&
     prog.stage !== "error" &&
     (updateState.installing ||
@@ -10141,7 +10208,7 @@ function renderUpdateModal(): string {
     `;
   }
 
-  if (updateState.outcomeMessage) {
+  if (updateState.outcomeMessage && !updateState.error) {
     bodyHtml += `<div class="update-outcome-box">${escapeHtml(tBackend(updateState.outcomeMessage))}</div>`;
   }
   if (updateState.error) {
@@ -10160,11 +10227,13 @@ function renderUpdateModal(): string {
           ? "Installing..."
           : updateState.downloading
             ? "Downloading..."
-            : updateState.outcomeStatus === "needs_permission"
-              ? "Permission granted, continue installing"
-              : updateState.downloadedVersion === res?.latestVersion
-                ? "Install &amp; Update"
-                : "Download update"
+            : updateState.error
+              ? "Retry update"
+              : updateState.outcomeStatus === "needs_permission"
+                ? "Permission granted, continue installing"
+                : updateState.downloadedVersion === res?.latestVersion
+                  ? "Install &amp; Update"
+                  : "Download update"
       }</button>`
     : `<button id="update-recheck-btn" class="btn primary" type="button" ${disablePrimary ? "disabled" : ""}>${
         updateState.checking ? t("检查中...") : t("重新检查")
@@ -10480,11 +10549,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0;">
             <button id="settings-check-updates-btn" class="btn" type="button" ${updateState.checking || updateState.downloading || updateState.installing ? "disabled" : ""}>${updateState.checking ? "Checking..." : "Check for Updates"}</button>
-            ${updateState.result?.hasUpdate && updateState.downloadedVersion === updateState.result.latestVersion ? `<button id="settings-install-update-btn" class="btn primary" type="button" ${updateState.installing ? "disabled" : ""}>${updateState.installing ? "Installing..." : "Install &amp; Update"}</button>` : ""}
+            ${!updateState.error && updateState.result?.hasUpdate && updateState.downloadedVersion === updateState.result.latestVersion ? `<button id="settings-install-update-btn" class="btn primary" type="button" ${updateState.installing ? "disabled" : ""}>${updateState.installing ? "Installing..." : "Install &amp; Update"}</button>` : ""}
           </div>
         </div>
         ${updateState.result?.hasUpdate && updateState.result.releaseNotes.trim() ? `<div class="update-notes">${escapeHtml(updateState.result.releaseNotes.trim())}</div>` : ""}
-        ${updateState.outcomeMessage ? `<div class="update-outcome-box">${escapeHtml(tBackend(updateState.outcomeMessage))}</div>` : ""}
+        ${updateState.outcomeMessage && !updateState.error ? `<div class="update-outcome-box">${escapeHtml(tBackend(updateState.outcomeMessage))}</div>` : ""}
       </div>
       <div class="appearance-section">
         <div class="appearance-row-head">
@@ -29720,9 +29789,10 @@ async function bootstrap(): Promise<void> {
     withBootTimeout(
       listen<UpdateProgressEvent>("update-progress", (event) => {
     const evt = event.payload;
-    updateState.progress = evt;
     if (evt.stage === "error") {
-      updateState.error = evt.message;
+      setUpdateError(evt.message);
+    } else {
+      updateState.progress = evt;
     }
     if (modal.kind !== "update") {
       return;
