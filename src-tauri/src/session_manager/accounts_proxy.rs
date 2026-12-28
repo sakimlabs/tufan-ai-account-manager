@@ -2372,7 +2372,8 @@ impl SessionManager {
       for cookie in &cookies {
         let Some(domain) = cookie.domain() else { continue };
         let clean = domain.trim_start_matches('.').to_ascii_lowercase();
-        let allowed = allowed_hosts.iter().any(|h| {
+        // Empty host list = capture every cookie in the isolated profile.
+        let allowed = allowed_hosts.is_empty() || allowed_hosts.iter().any(|h| {
           let host = h.trim().trim_start_matches('.').to_ascii_lowercase();
           !host.is_empty() && (clean == host || clean.ends_with(&format!(".{host}")))
         });
@@ -2464,30 +2465,41 @@ impl SessionManager {
       .map(|h| h.trim().trim_start_matches('.').to_ascii_lowercase())
       .filter(|h| !h.is_empty())
       .collect();
-    let filtered = specs
+    // Only cookies a browser would send to these hosts, deduped by name
+    // (most specific domain wins). Sending every provider cookie (e.g.
+    // .facebook.com duplicates) to muse.ai made the auth probe fail and
+    // the account was falsely marked "Session expired" after restore.
+    let mut matched: Vec<&platform::ImportedCookieSpec> = specs
       .iter()
       .filter(|c| {
         if c.name.trim().is_empty() {
           return false;
         }
-        if hosts.is_empty() {
-          return true;
-        }
         let d = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
-        hosts.iter().any(|h| d == *h || d.ends_with(&format!(".{h}")))
+        !hosts.is_empty()
+          && hosts
+            .iter()
+            .any(|h| d == *h || d.ends_with(&format!(".{h}")) || h.ends_with(&format!(".{d}")))
       })
-      .map(|c| format!("{}={}", c.name.trim(), c.value))
-      .collect::<Vec<_>>()
-      .join("; ");
-    if !filtered.trim().is_empty() {
-      return filtered;
-    }
-    specs
-      .iter()
-      .filter(|c| !c.name.trim().is_empty())
+      .collect();
+    matched.sort_by_key(|c| std::cmp::Reverse(c.domain.len()));
+    let mut seen_names = std::collections::HashSet::new();
+    matched
+      .into_iter()
+      .filter(|c| seen_names.insert(c.name.trim().to_ascii_lowercase()))
       .map(|c| format!("{}={}", c.name.trim(), c.value))
       .collect::<Vec<_>>()
       .join("; ")
+  }
+
+  /// Host list a protocol/auth probe for this provider may use: only the
+  /// entry host (e.g. muse.ai), never every allowed host.
+  pub(super) fn entry_cookie_hosts(spec: &ProviderSpec) -> Vec<String> {
+    Url::parse(&spec.info.entry_url)
+      .ok()
+      .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+      .map(|h| vec![h])
+      .unwrap_or_default()
   }
 
   #[cfg(windows)]
@@ -2500,7 +2512,9 @@ impl SessionManager {
     let Some(deferred) = Self::load_deferred_windows_cookies(profile_dir) else {
       return;
     };
-    match platform::write_windows_cookie_specs(webview, &deferred.specs, &deferred.clear_hosts).await {
+    // Merge, never clear: an incomplete deferred set must not delete the
+    // valid session already in this account's profile.
+    match platform::write_windows_cookie_specs(webview, &deferred.specs, &[]).await {
       Ok(()) => {
         Self::clear_deferred_windows_cookies(profile_dir);
         let base_key = base_account_key(key);
@@ -2513,7 +2527,7 @@ impl SessionManager {
           sc.insert(key_str, deferred.specs.clone());
         }
         let cookie_hosts = resolve_provider(&key.provider_id)
-          .map(|s| s.cookie_hosts())
+          .map(|s| Self::entry_cookie_hosts(&s))
           .unwrap_or_default();
         let seeded_header = Self::build_cookie_header_for_hosts(&deferred.specs, &cookie_hosts);
         if !seeded_header.is_empty() {
@@ -2546,12 +2560,13 @@ impl SessionManager {
       let _ = (url, proxy_raw, profile_dir);
       let parsed_uuid = Uuid::parse_str(&key.uuid).map_err(|_| "账号资料标识无效".to_string())?;
       platform::write_macos_cookies_to_store(app, parsed_uuid, specs, clear_hosts).await?;
-      let seeded_header = specs
-        .iter()
-        .filter(|c| !c.name.trim().is_empty())
-        .map(|c| format!("{}={}", c.name.trim(), c.value))
-        .collect::<Vec<_>>()
-        .join("; ");
+      let seeded_header = Self::build_cookie_header_for_hosts(
+        specs,
+        &url
+          .host_str()
+          .map(|h| vec![h.to_ascii_lowercase()])
+          .unwrap_or_default(),
+      );
       if let Ok(mut cache) = self.windows_protocol_cookie_cache.lock() {
         let cache_key = base_account_key(key);
         if seeded_header.is_empty() {
@@ -2654,12 +2669,13 @@ impl SessionManager {
       }
       if apply_res.is_ok() {
         Self::clear_deferred_windows_cookies(profile_dir);
-        let seeded_header = specs
-          .iter()
-          .filter(|c| !c.name.trim().is_empty())
-          .map(|c| format!("{}={}", c.name.trim(), c.value))
-          .collect::<Vec<_>>()
-          .join("; ");
+        let seeded_header = Self::build_cookie_header_for_hosts(
+          specs,
+          &url
+            .host_str()
+            .map(|h| vec![h.to_ascii_lowercase()])
+            .unwrap_or_default(),
+        );
         if let Ok(mut cache) = self.windows_protocol_cookie_cache.lock() {
           let cache_key = base_account_key(key);
           if seeded_header.is_empty() {
@@ -2701,12 +2717,13 @@ impl SessionManager {
         clear_hosts.to_vec(),
       )
       .await?;
-      let seeded_header = specs
-        .iter()
-        .filter(|c| !c.name.trim().is_empty())
-        .map(|c| format!("{}={}", c.name.trim(), c.value))
-        .collect::<Vec<_>>()
-        .join("; ");
+      let seeded_header = Self::build_cookie_header_for_hosts(
+        specs,
+        &url
+          .host_str()
+          .map(|h| vec![h.to_ascii_lowercase()])
+          .unwrap_or_default(),
+      );
       if let Ok(mut cache) = self.windows_protocol_cookie_cache.lock() {
         let cache_key = base_account_key(key);
         if seeded_header.is_empty() {

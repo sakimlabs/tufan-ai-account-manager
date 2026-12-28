@@ -177,6 +177,8 @@ pub struct ExportSyncBundleResponse {
   pub bundle_json: String,
   pub account_count: usize,
   pub cookie_account_count: usize,
+  #[serde(default)]
+  pub cookie_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]

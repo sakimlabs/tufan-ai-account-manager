@@ -908,6 +908,7 @@ export interface ExportSyncBundleResponse {
   bundleJson: string;
   accountCount: number;
   cookieAccountCount: number;
+  cookieCount?: number;
 }
 
 export interface SponsorItem {

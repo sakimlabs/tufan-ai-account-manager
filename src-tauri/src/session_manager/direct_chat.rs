@@ -398,7 +398,7 @@ impl SessionManager {
           }
         }
         if let Some(deferred) = Self::load_deferred_windows_cookies(&profile_dir) {
-          let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &spec.cookie_hosts());
+          let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &Self::entry_cookie_hosts(&spec));
           if !hdr.trim().is_empty() {
             let key_str = format!("{}:{}", base_key.provider_id.as_str(), base_key.uuid);
             {
@@ -617,7 +617,7 @@ impl SessionManager {
           .ok()
           .flatten();
           if let Some(deferred) = deferred_opt {
-            let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &spec.cookie_hosts());
+            let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &Self::entry_cookie_hosts(&spec));
             if !hdr.trim().is_empty() {
               let key_str = format!("{}:{}", base_key.provider_id.as_str(), base_key.uuid);
               {
@@ -1105,9 +1105,21 @@ impl SessionManager {
           Ok(snap)
         }
         crate::protocol_client::ProtocolOutcome::NeedsAuth(msg) => {
-          self
-            .apply_logged_out_state_with_reason(app, key, 0, "muse_refresh_needs_auth")
-            .await;
+          // Grace right after a backup restore/sync: cookies may not be
+          // flushed into the live profile yet, so one failed probe must not
+          // flip the just-restored account to "Session expired".
+          let recently_restored = {
+            let locked = self.inner.lock().await;
+            locked
+              .recent_synced_cookie_keys
+              .get(&base_account_key(&key))
+              .is_some_and(|ts| now_ms().saturating_sub(*ts) <= 120_000)
+          };
+          if !recently_restored {
+            self
+              .apply_logged_out_state_with_reason(app, key.clone(), 0, "muse_refresh_needs_auth")
+              .await;
+          }
           let mut locked = self.inner.lock().await;
           if emit_notice {
             locked.notice = Some(msg);

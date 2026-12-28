@@ -338,9 +338,10 @@ impl SessionManager {
       if !spec.info.enabled {
         continue;
       }
-      if !acc.provider_id.is_custom() && acc.auth_state == AuthState::LoggedOut {
-        continue;
-      }
+      // Do NOT skip accounts marked LoggedOut: the marker can be stale
+      // (a failed quota/auth probe) while the isolated profile still holds
+      // a valid session. Skipping them silently produced backups whose
+      // restore came back "Session expired" for exactly those accounts.
       let key_str = format!("{}:{}", acc.provider_id.as_str(), acc.uuid);
       let mut cookie_specs: Vec<platform::ImportedCookieSpec> = Vec::new();
       #[allow(unused_mut)]
@@ -350,12 +351,10 @@ impl SessionManager {
       {
         let _ = app;
         if let Ok(parsed_uuid) = Uuid::parse_str(&acc.uuid) {
-          if let Ok(list) = platform::read_macos_cookie_specs_for_hosts(
-            app,
-            parsed_uuid,
-            spec.cookie_hosts(),
-          )
-          .await
+          // Empty host list = every cookie in the account's isolated
+          // profile, all domains (Meta/Facebook/Instagram included).
+          if let Ok(list) =
+            platform::read_macos_cookie_specs_for_hosts(app, parsed_uuid, Vec::new()).await
           {
             cookie_specs = list;
           }
@@ -368,29 +367,38 @@ impl SessionManager {
           provider_id: acc.provider_id.clone(),
           uuid: acc.uuid.clone(),
         };
-        let in_warm_pool = {
-          let locked = self.inner.lock().await;
-          locked.warm_pool.contains_key(&key)
-        };
-        if !in_warm_pool {
-          if let Some(deferred) =
-            Self::load_deferred_windows_cookies(&profiles_root.join(&acc.uuid))
-          {
-            cookie_specs = deferred.specs;
-          }
+        // Always read the live isolated profile first (all domains: empty
+        // host list). The deferred file is only a restore-time snapshot and
+        // can be older than the real session; preferring it exported stale
+        // cookies that restored as "Session expired". Deferred specs only
+        // supplement cookies the live profile does not have.
+        match self
+          .read_windows_cookie_specs_for_hosts_with_spawn(
+            app,
+            &key,
+            Vec::new(),
+            allow_cold_webview_cookies,
+          )
+          .await
+        {
+          Ok(list) => cookie_specs = list,
+          Err(err) => cookie_read_error = Some(err),
         }
-        if cookie_specs.is_empty() {
-          match self
-            .read_windows_cookie_specs_for_hosts_with_spawn(
-              app,
-              &key,
-              spec.cookie_hosts(),
-              allow_cold_webview_cookies,
-            )
-            .await
-          {
-            Ok(list) => cookie_specs = list,
-            Err(err) => cookie_read_error = Some(err),
+        if let Some(deferred) =
+          Self::load_deferred_windows_cookies(&profiles_root.join(&acc.uuid))
+        {
+          for spec_cookie in deferred.specs {
+            let exists = cookie_specs.iter().any(|c| {
+              c.name == spec_cookie.name
+                && c.domain.eq_ignore_ascii_case(&spec_cookie.domain)
+                && c.path == spec_cookie.path
+            });
+            if !exists {
+              cookie_specs.push(spec_cookie);
+            }
+          }
+          if !cookie_specs.is_empty() {
+            cookie_read_error = None;
           }
         }
       }
@@ -432,7 +440,7 @@ impl SessionManager {
           uuid: acc.uuid.clone(),
         };
         match self
-          .read_linux_cookie_specs_for_hosts(app, &key, spec.cookie_hosts())
+          .read_linux_cookie_specs_for_hosts(app, &key, Vec::new())
           .await
         {
           Ok(list) => cookie_specs = list,
@@ -445,6 +453,23 @@ impl SessionManager {
         let _ = (app, &spec);
       }
 
+      // Dedupe by (name, domain, path), keeping the last value seen.
+      {
+        let mut seen = HashSet::new();
+        let mut deduped = Vec::with_capacity(cookie_specs.len());
+        for cookie in cookie_specs.into_iter().rev() {
+          let scope = (
+            cookie.name.clone(),
+            cookie.domain.to_ascii_lowercase(),
+            cookie.path.clone(),
+          );
+          if seen.insert(scope) {
+            deduped.push(cookie);
+          }
+        }
+        deduped.reverse();
+        cookie_specs = deduped;
+      }
       let mut has_account_auth = false;
       if !cookie_specs.is_empty() {
         {
@@ -1761,7 +1786,15 @@ impl SessionManager {
           .map(|u| u.to_string())
           .unwrap_or_default()
       };
-      let mut clear_hosts = spec.cookie_hosts();
+      // Manual restore merges into the account's own profile instead of
+      // clearing every provider-host cookie first: if the backup's cookie
+      // set is incomplete, clearing destroyed the still-valid session that
+      // was already in the profile and the account came back logged out.
+      let mut clear_hosts = if force_cookie_restore {
+        Vec::new()
+      } else {
+        spec.cookie_hosts()
+      };
       if key.provider_id.is_muse() {
         let has_meta_cookie = specs.iter().any(|c| {
           let d = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
@@ -1797,7 +1830,7 @@ impl SessionManager {
           match Self::save_deferred_windows_cookies(&profile_dir, &specs, &clear_hosts) {
             Ok(()) => {
               let seeded_header =
-                Self::build_cookie_header_for_hosts(&specs, &spec.cookie_hosts());
+                Self::build_cookie_header_for_hosts(&specs, &Self::entry_cookie_hosts(&spec));
               if let Ok(mut cache) = self.windows_protocol_cookie_cache.lock() {
                 let cache_key = base_account_key(&key);
                 if seeded_header.is_empty() {
@@ -2107,6 +2140,7 @@ impl SessionManager {
       )
       .await?;
     let account_count = payload.accounts.len();
+    let cookie_count: usize = payload.account_cookies.values().map(|v| v.len()).sum();
     let bundle_json = Self::encrypt_sync_bundle_async(payload, passphrase.clone()).await?;
     if bundle_json.len() > crate::sync_bundle::MAX_SYNC_BODY_BYTES {
       return Err("加密备份超过 128 MB 导入上限，请分批选择账号导出".to_string());
@@ -2165,6 +2199,7 @@ impl SessionManager {
       bundle_json,
       account_count,
       cookie_account_count,
+      cookie_count,
     })
   }
 
