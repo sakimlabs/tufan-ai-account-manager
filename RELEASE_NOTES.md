@@ -1,5 +1,4 @@
-- New Home dashboard with real app icon: logged in / active / logged out counts, quota used and left, "Needs attention" click-to-fix list.
-- Full application is now responsive at any window size.
+- Fixed backup/restore losing login sessions: all accounts' session cookies are now captured, and restore no longer wipes existing sessions.
+- Home dashboard with real app icon, quota used/left, and click-to-fix attention list.
+- Full application responsive at any window size.
 - ChatGPT and Gemini sign up / sign in inside the app.
-- Fixed account selection, updater checksum retry, and dashboard opening.
-- Backup restore keeps accounts logged in, with step-by-step guideline.
