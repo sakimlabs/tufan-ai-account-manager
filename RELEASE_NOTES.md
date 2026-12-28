@@ -1,4 +1,5 @@
+- New Home dashboard: logged in / active / logged out counts, quota used and left, and a "Needs attention" list — click any account to open it directly.
 - ChatGPT and Gemini now sign up / sign in inside the app — no external browser needed.
-- Fixed account selection getting stuck: Done button, click name to open, auto-exit when nothing is selected.
-- Removed remaining Chinese text from sign-in callback pages; all English with Tufan AI Account Manager branding.
+- Fixed account selection getting stuck.
+- Removed remaining Chinese text from sign-in callback pages; all English.
 - Backup restore keeps accounts logged in; Backup & Restore has a step-by-step guideline.
