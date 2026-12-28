@@ -2536,7 +2536,7 @@ const ICON_CHEVRON_RIGHT = `<svg width="12" height="12" viewBox="0 0 24 24" fill
 const PROJECT_GITHUB_URL = "https://github.com/sakimlabs/tufan-ai-account-manager";
 const PROJECT_WEBSITE_URL = "https://sakim.xyz/";
 let appVersionCache = "";
-void getVersion().then((v) => { appVersionCache = v; }).catch(() => {});
+void getVersion().then((v) => { if (v && v !== appVersionCache) { appVersionCache = v; render(); } }).catch(() => {});
 const ICON_WIN_MIN = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="6" x2="10" y2="6"/></svg>`;
 const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7" rx="0.8"/></svg>`;
 const ICON_WIN_CLOSE = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>`;
@@ -7893,7 +7893,7 @@ function renderDashboard(state: ManagerSnapshot): string {
             <span><h1 class="dash-title">Tufan AI Account Manager</h1>
             <span class="dash-subtitle">All your AI accounts, one dashboard</span></span>
           </div>
-          <span class="dash-pill">● ${active} active now</span>
+          <span class="dash-status-col"><span class="dash-pill">● ${active} active now</span><span class="dash-version">Version ${escapeHtml(appVersionCache || "…")}</span></span>
         </div>
         <div class="dash-stats">
           <div class="dash-stat"><span class="dash-stat-num">${total}</span><span class="dash-stat-label">👥 Total accounts</span></div>
@@ -11110,7 +11110,7 @@ ${!isMobile ? `
           <img class="about-app-icon" src="/logos/app-logo.png" alt="Tufan AI Account Manager" draggable="false" width="96" height="96" />
           <div class="about-hero-text">
             <div class="about-name">Tufan AI Account Manager</div>
-            ${appVersionCache ? `<div class="about-sub">Version ${escapeHtml(appVersionCache)}</div>` : ""}
+            <div class="about-version">Version ${escapeHtml(appVersionCache || "…")}</div>
             <div class="about-sub">Developed by Md. Sakim</div>
             <button class="btn primary about-site" type="button" data-open-external="${PROJECT_WEBSITE_URL}">🌐 sakim.xyz</button>
           </div>

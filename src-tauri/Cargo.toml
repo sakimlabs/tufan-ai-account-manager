@@ -1,6 +1,6 @@
 [package]
 name = "tufan-ai-account-manager"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 authors = ["Md. Sakim"]
 description = "Manage multiple AI provider accounts in isolated sessions"
