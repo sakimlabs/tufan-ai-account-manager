@@ -2,260 +2,6 @@
 use super::*;
 
 #[cfg(desktop)]
-pub(super) const PROTOCOL_CAPTURE_INIT_JS: &str = r#"(() => {
-  try {
-    if (window !== window.top) return;
-    if (window.__maamProtoCaptureInstalled) return;
-    window.__maamProtoCaptureInstalled = true;
-    window.__maamProtoCaptureLogs = window.__maamProtoCaptureLogs || [];
-    window.__maamProtoScriptHints = window.__maamProtoScriptHints || [];
-    const SENSITIVE_KEY_RE = /(cookie|authorization|x-csrf-token|csrf|password|passwd|apikey|api_key|secret|\btoken\b|session_token|refresh_token|access_token|jwt|bearer)/i;
-    const SENSITIVE_URL_RE = /\/secrets(?:\/|\?|$)/i;
-    const IGNORE_URL_RE = /google-analytics|googletagmanager|\/_mp\/|\/cdn-cgi\/rum|\/otlp\/|\/pixel\/|\/_next\/static\/|\/assets\/|\.(?:js|css|png|jpg|jpeg|svg|gif|webp|woff2?|ico|map)(?:\?|$)/i;
-    const redactVal = (val, depth = 0) => {
-      if (depth > 4 || val == null) return val;
-      if (Array.isArray(val)) return val.slice(0, 20).map((x) => redactVal(x, depth + 1));
-      if (typeof val === 'object') {
-        const out = {};
-        for (const [k, v] of Object.entries(val)) {
-          out[k] = SENSITIVE_KEY_RE.test(k) ? '***REDACTED***' : redactVal(v, depth + 1);
-        }
-        return out;
-      }
-      return typeof val === 'string' && val.length > 800 ? val.slice(0, 800) + '…' : val;
-    };
-    const summarizeBody = (body) => {
-      if (body == null) return null;
-      try {
-        if (typeof body === 'string') {
-          const trimmed = body.trim();
-          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-            return redactVal(JSON.parse(trimmed));
-          }
-          return trimmed.slice(0, 2500);
-        }
-        if (typeof FormData !== 'undefined' && body instanceof FormData) {
-          const fields = [];
-          for (const [k, v] of body.entries()) {
-            if (typeof File !== 'undefined' && v instanceof File) {
-              fields.push({ key: k, kind: 'file', fileName: v.name, mime: v.type, size: v.size });
-            } else {
-              fields.push({ key: k, kind: 'text', value: String(v).slice(0, 400) });
-            }
-          }
-          return { formData: fields };
-        }
-        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-          return { searchParams: body.toString().slice(0, 2000) };
-        }
-        if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
-          return { binaryBytes: body.byteLength };
-        }
-        if (typeof Blob !== 'undefined' && body instanceof Blob) {
-          return { blobBytes: body.size, mime: body.type || '' };
-        }
-      } catch (_) {}
-      return String(body).slice(0, 600);
-    };
-    const pushLog = (entry) => {
-      if (window.__maamProtoCapture !== true) return;
-      try {
-        const arr = window.__maamProtoCaptureLogs || (window.__maamProtoCaptureLogs = []);
-        arr.push(Object.assign({ ts: Date.now(), page: location.href.slice(0, 180) }, entry));
-        if (arr.length > 150) arr.shift();
-      } catch (_) {}
-    };
-    window.__maamProtoCaptureReset = () => {
-      window.__maamProtoCaptureLogs = [];
-      window.__maamProtoScriptHints = [];
-    };
-
-    window.__maamInstallProtoCaptureHooks = () => {
-      if (window.__maamProtoCaptureHooksInstalled) return;
-      window.__maamProtoCaptureHooksInstalled = true;
-
-      if (typeof window.fetch === 'function') {
-        const prevFetch = window.fetch.bind(window);
-        window.fetch = function(input, init) {
-          const p = prevFetch(input, init);
-          try {
-            if (window.__maamProtoCapture === true) {
-              const url = typeof input === 'string' ? input : (input && input.url ? String(input.url) : '');
-              if (url && !IGNORE_URL_RE.test(url)) {
-                const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-                const isSensitiveUrl = SENSITIVE_URL_RE.test(url);
-                const reqBody = isSensitiveUrl ? '***REDACTED***' : summarizeBody(init && init.body);
-                p.then((resp) => {
-                  try {
-                    if (!resp || resp.bodyUsed) return;
-                    const ct = (resp.headers && resp.headers.get && (resp.headers.get('content-type') || '')) || '';
-                    if (isSensitiveUrl) {
-                      pushLog({ kind: 'fetch', method, url: url.slice(0, 320), reqBody, status: resp.status, ct, resBody: '***REDACTED***' });
-                    } else if (resp.clone && !ct.includes('event-stream') && !ct.includes('ndjson') && (ct.includes('json') || ct.includes('text') || !ct)) {
-                      resp.clone().text().then((txt) => {
-                        let resPreview = txt.slice(0, 2500);
-                        if (ct.includes('json')) {
-                          try { resPreview = redactVal(JSON.parse(txt)); } catch (_) {}
-                        }
-                        pushLog({ kind: 'fetch', method, url: url.slice(0, 320), reqBody, status: resp.status, ct, resBody: resPreview });
-                      }).catch(() => {
-                        pushLog({ kind: 'fetch', method, url: url.slice(0, 320), reqBody, status: resp.status, ct });
-                      });
-                    } else {
-                      pushLog({ kind: 'fetch', method, url: url.slice(0, 320), reqBody, status: resp.status, ct });
-                    }
-                  } catch (_) {}
-                }).catch((err) => {
-                  pushLog({ kind: 'fetch_err', method, url: url.slice(0, 320), reqBody, error: String(err).slice(0, 240) });
-                });
-              }
-            }
-          } catch (_) {}
-          return p;
-        };
-      }
-
-      if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
-        const origOpen = XMLHttpRequest.prototype.open;
-        const origSend = XMLHttpRequest.prototype.send;
-        XMLHttpRequest.prototype.open = function(method, url) {
-          try {
-            this.__maamCap = { method: String(method || 'GET').toUpperCase(), url: String(url || '') };
-          } catch (_) {}
-          return origOpen.apply(this, arguments);
-        };
-        XMLHttpRequest.prototype.send = function(body) {
-          try {
-            if (window.__maamProtoCapture === true && this.__maamCap && !IGNORE_URL_RE.test(this.__maamCap.url)) {
-              const isSensitiveUrl = SENSITIVE_URL_RE.test(this.__maamCap.url);
-              const meta = { kind: 'xhr', method: this.__maamCap.method, url: this.__maamCap.url.slice(0, 320), reqBody: isSensitiveUrl ? '***REDACTED***' : summarizeBody(body) };
-              this.addEventListener('loadend', () => {
-                try {
-                  let resPreview = '';
-                  if (isSensitiveUrl) {
-                    resPreview = '***REDACTED***';
-                  } else if (typeof this.responseText === 'string') {
-                    resPreview = this.responseText.slice(0, 2500);
-                  }
-                  pushLog(Object.assign({}, meta, { status: this.status, resBody: resPreview }));
-                } catch (_) {}
-              }, { once: true });
-            }
-          } catch (_) {}
-          return origSend.apply(this, arguments);
-        };
-      }
-
-      const capHost = (location.hostname || '').toLowerCase();
-      const skipProtoWsHook = ['muse.ai', 'museai.com', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'meta-agents-apps.workers.dev', 'd2wd4rtwmj1kpu.cloudfront.net', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => capHost === d || capHost.endsWith('.' + d));
-      if (!skipProtoWsHook && typeof window.WebSocket === 'function') {
-        const PrevWS = window.WebSocket;
-        const origWsSend = PrevWS.prototype.send;
-        PrevWS.prototype.send = function(data) {
-          try {
-            if (window.__maamProtoCapture === true) {
-              const url = String(this.url || '').slice(0, 200);
-              if (!IGNORE_URL_RE.test(url)) {
-                if (typeof data === 'string') {
-                  pushLog({ kind: 'ws_send', url, text: data.slice(0, 2500) });
-                } else if (data && (data instanceof ArrayBuffer || ArrayBuffer.isView(data))) {
-                  const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-                  let bin = '';
-                  const take = Math.min(bytes.length, 96);
-                  for (let i = 0; i < take; i++) bin += String.fromCharCode(bytes[i]);
-                  pushLog({ kind: 'ws_send', url, bytes: bytes.length, b64Head: btoa(bin) });
-                }
-              }
-            }
-          } catch (_) {}
-          return origWsSend.apply(this, arguments);
-        };
-        window.WebSocket = new Proxy(PrevWS, {
-          construct(target, args, newTarget) {
-            const ws = Reflect.construct(target, args, newTarget);
-            try {
-              const url = String((args && args[0]) || '').slice(0, 200);
-              if (!IGNORE_URL_RE.test(url)) {
-                ws.addEventListener('message', (ev) => {
-                  if (window.__maamProtoCapture !== true) return;
-                  if (typeof ev.data === 'string') {
-                    pushLog({ kind: 'ws_recv', url, text: ev.data.slice(0, 2500) });
-                  } else if (ev.data instanceof ArrayBuffer) {
-                    pushLog({ kind: 'ws_recv', url, bytes: ev.data.byteLength });
-                  }
-                });
-              }
-            } catch (_) {}
-            return ws;
-          }
-        });
-      }
-    };
-    if (window.__maamProtoCapture === true) {
-      window.__maamInstallProtoCaptureHooks();
-    }
-
-    document.addEventListener('click', (e) => {
-      if (window.__maamProtoCapture !== true) return;
-      try {
-        const el = e.target && e.target.closest ? e.target.closest('button, [role="button"], [role="dialog"] *') : null;
-        if (!el) return;
-        const txt = ((el.innerText || el.textContent || el.getAttribute && el.getAttribute('aria-label')) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-        if (/允许|拒绝|批准|授权|上传|图片|文件|allow|approve|deny|reject|upload|attach|file|image/i.test(txt)) {
-          pushLog({ kind: 'ui_click', text: txt, tag: el.tagName });
-        }
-      } catch (_) {}
-    }, true);
-
-    window.__maamScanCaptureScripts = async () => {
-      window.__maamProtoScanDone = false;
-      const out = [];
-      try {
-        const KW = /(?:egress\.approval|\/egress\/|approval\.decide|allow_once|allow_always|\/chat\/stream|\/chat\/subscribe|fs\.raw|\/fs\/|\/files\/upload|\/messages\/tool-response|fileUpload|uploadUrl|upload_url|attachments?\/upload|presign|createUpload|uploadAttachment|uploadImage)/gi;
-        const urlSet = new Set();
-        const addUrl = (u) => {
-          if (!u || typeof u !== 'string') return;
-          if (u.startsWith(location.origin) || u.includes('/_next/static/') || u.includes('/assets/') || u.includes('assets.hark.com')) {
-            urlSet.add(u);
-          }
-        };
-        document.querySelectorAll('script[src]').forEach((s) => addUrl(s.src));
-        try {
-          performance.getEntriesByType('resource').forEach((r) => {
-            if (r && /\.js(\?|$)/i.test(r.name || '')) addUrl(r.name);
-          });
-        } catch (_) {}
-        const scripts = Array.from(urlSet).slice(0, 200);
-        window.__maamProtoScripts = scripts.map((s) => s.replace(location.origin, ''));
-        for (let i = 0; i < scripts.length && out.length < 160; i += 10) {
-          const batch = scripts.slice(i, i + 10);
-          await Promise.all(batch.map(async (src) => {
-            if (out.length >= 160) return;
-            try {
-              const txt = await fetch(src, { cache: 'force-cache' }).then((r) => r.text());
-              KW.lastIndex = 0;
-              let m;
-              let perScript = 0;
-              while ((m = KW.exec(txt)) !== null && perScript < 6 && out.length < 160) {
-                const start = Math.max(0, m.index - 260);
-                const end = Math.min(txt.length, m.index + 520);
-                out.push({ script: src.replace(location.origin, ''), match: m[0], snippet: txt.slice(start, end) });
-                perScript++;
-                KW.lastIndex = Math.max(KW.lastIndex, m.index + 240);
-              }
-            } catch (_) {}
-          }));
-        }
-      } catch (_) {}
-      finally {
-        window.__maamProtoScriptHints = out;
-        window.__maamProtoScanDone = true;
-      }
-    };
-  } catch (_) {}
-})();"#;
-
-#[cfg(desktop)]
 pub(super) const BACKGROUND_RAF_INIT_JS: &str = r#"(() => {
   try {
     if (window !== window.top) return;
@@ -716,12 +462,12 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
       const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
       const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
       const diffDays = Math.round((targetStart - todayStart) / 86400000);
-      if (diffDays === 0) return '今天 ' + hhmm + ' 重置';
-      if (diffDays === 1) return '明天 ' + hhmm + ' 重置';
+      if (diffDays === 0) return 'Resets today ' + hhmm;
+      if (diffDays === 1) return 'Resets tomorrow ' + hhmm;
       if (d.getFullYear() === now.getFullYear()) {
-        return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hhmm + ' 重置';
+        return 'Resets ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hhmm;
       }
-      return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hhmm + ' 重置';
+      return 'Resets ' + d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hhmm;
     };
     const mapHarkSub = (node) => {
       if (!(location.hostname || '').toLowerCase().endsWith('hark.com')) return null;
@@ -742,19 +488,19 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
           const monthlyPct = hasMonthly ? Math.max(0, Math.min(100, Math.round((meters.poolUsed / meters.poolLimit) * 100))) : null;
           if (hasDaily) {
             return {
-              planLabel: shortPlan ? (shortPlan + ' · 每日') : '每日上限',
-              planValue: '已使用 ' + dailyPct + '%',
+              planLabel: shortPlan ? (shortPlan + ' · Daily') : 'Daily limit',
+              planValue: 'Used ' + dailyPct + '%',
               planSubtext: formatHarkReset(meters.dailyResetsAt),
               planUsedPercent: dailyPct,
-              extraLabel: hasMonthly ? '每月上限' : null,
-              extraValue: hasMonthly ? ('已使用 ' + monthlyPct + '%') : null,
+              extraLabel: hasMonthly ? 'Monthly limit' : null,
+              extraValue: hasMonthly ? ('Used ' + monthlyPct + '%') : null,
               extraSubtext: hasMonthly ? formatHarkReset(meters.poolResetsAt) : null,
               extraUsedPercent: monthlyPct
             };
           }
           return {
-            planLabel: shortPlan ? (shortPlan + ' · 每月') : '每月上限',
-            planValue: '已使用 ' + monthlyPct + '%',
+            planLabel: shortPlan ? (shortPlan + ' · Monthly') : 'Monthly limit',
+            planValue: 'Used ' + monthlyPct + '%',
             planSubtext: formatHarkReset(meters.poolResetsAt),
             planUsedPercent: monthlyPct,
             extraLabel: null,
@@ -776,15 +522,15 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
         if (typeof tot === 'number' && tot > 0) {
           const actualUsed = typeof used === 'number' ? used : (tot - (typeof rem === 'number' ? rem : 0));
           usedPct = Math.max(0, Math.min(100, Math.round((actualUsed / tot) * 100)));
-          planVal = '已使用 ' + usedPct + '%';
+          planVal = 'Used ' + usedPct + '%';
         } else if (typeof rem === 'number') {
-          planVal = '剩余 ' + rem;
+          planVal = 'Remaining ' + rem;
         }
         const resetsAt = u.resets_at ?? u.resetsAt;
         return {
           planLabel: String(planName),
           planValue: planVal,
-          planSubtext: resetsAt ? ('将在 ' + new Date(resetsAt).toLocaleDateString() + ' 重置') : (u.period ? ('周期: ' + u.period) : null),
+          planSubtext: resetsAt ? ('Resets ' + new Date(resetsAt).toLocaleDateString()) : (u.period ? ('Period: ' + u.period) : null),
           planUsedPercent: usedPct,
           extraLabel: null,
           extraValue: null,
@@ -811,7 +557,7 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
       const planLabel = (typeof s.usageRowLabel === 'string' && s.usageRowLabel.trim())
         || (typeof s.usage_row_label === 'string' && s.usage_row_label.trim())
         || tierName
-        || (subType === 'PAID' ? '订阅版' : subType === 'COMPLIMENTARY' ? '赠送版' : subType === 'FREE' ? '免费版' : '基础额度');
+        || (subType === 'PAID' ? 'Subscription' : subType === 'COMPLIMENTARY' ? 'Complimentary' : subType === 'FREE' ? 'Free' : 'Base quota');
       const rawPct = typeof u.percentUsed === 'number' ? u.percentUsed : u.percent_used;
       const qStatus = u.quotaStatus || u.quota_status || '';
       let planUsedPercent = null;
@@ -824,11 +570,11 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
         || (typeof s.usage_row_value_label === 'string' && s.usage_row_value_label.trim())
         || '';
       const planValue = rawVal
-        || (u.state === 'UNLIMITED' ? '无限额度'
-          : planUsedPercent !== null ? ('已使用 ' + planUsedPercent + '%')
-          : qStatus === 'DEPLETED' ? '已用尽'
-          : qStatus === 'LOW' ? '额度偏低'
-          : '额度充足');
+        || (u.state === 'UNLIMITED' ? 'Unlimited'
+          : planUsedPercent !== null ? ('Used ' + planUsedPercent + '%')
+          : qStatus === 'DEPLETED' ? 'Depleted'
+          : qStatus === 'LOW' ? 'Quota low'
+          : 'Quota OK');
       let planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim())
         || (typeof s.status_subtitle === 'string' && s.status_subtitle.trim())
         || (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim())
@@ -840,7 +586,7 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
           const ms = rawReset > 100000000000 ? rawReset : rawReset * 1000;
           const d = new Date(ms);
           if (!Number.isNaN(d.getTime())) {
-            planSubtext = '将在 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日重置';
+            planSubtext = 'Resets ' + (d.getMonth() + 1) + '/' + d.getDate();
           }
         }
       }
@@ -856,12 +602,12 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
       if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
         extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim())
           || (typeof s.topup_row_label === 'string' && s.topup_row_label.trim())
-          || '额外的使用额度';
+          || 'Extra usage quota';
         if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
           extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
         }
-        extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
-        extraSubtext = '从不过期';
+        extraValue = topupVal || (extraUsedPercent !== null ? ('Used ' + extraUsedPercent + '%') : null);
+        extraSubtext = 'Never expires';
       }
       return {
         planLabel,
@@ -1445,13 +1191,13 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
         const total = node.total_credits ?? node.monthly_limit ?? node.quota_limit;
         if (typeof total === 'number' && total > 0) {
           const pct = Math.max(0, Math.min(100, Math.round((remCredits / total) * 100)));
-          setQuota('剩余 ' + remCredits + '/' + total, pct);
+          setQuota('Remaining ' + remCredits + '/' + total, pct);
         } else {
-          setQuota('剩余额度 ' + remCredits, null);
+          setQuota('Remaining ' + remCredits, null);
         }
       }
       if (node.code === 'out_of_credits' || node.error === 'rate_limit_exceeded') {
-        setQuota('额度已用尽', 0);
+        setQuota('Quota depleted', 0);
       }
       const keys = Object.keys(node);
       for (let i = 0; i < keys.length && i < 40; i++) {
@@ -1785,7 +1531,7 @@ __MAAM_AUTO_APPROVE_WATCHER__
         try {
           const root = document.querySelector('main, [role="main"]') || document.body;
           if (!root) return '';
-          const sels = '[data-message-author-role="assistant"], [data-role="assistant"], [data-testid*="assistant" i], [data-message-author-role], [data-role], [data-testid="message-bubble"], [data-testid="message-text"], [data-testid*="response" i], [data-testid*="turn" i], article, [class*="markdown" i], [class*="prose" i]';
+          const sels = '[data-message-author-role="assistant"], [data-role="assistant"], [data-turn="assistant"], [data-testid*="assistant" i], [data-message-author-role], [data-role], [data-testid="message-bubble"], [data-testid="message-text"], [data-testid*="response" i], [data-testid*="turn" i], model-response, message-content, article, [class*="ds-markdown" i], [class*="font-claude" i], [class*="markdown" i], [class*="prose" i]';
           const nodes = Array.from(root.querySelectorAll(sels));
           for (let i = nodes.length - 1; i >= 0; i--) {
             const el = nodes[i];
@@ -1903,9 +1649,13 @@ __MAAM_AUTO_APPROVE_WATCHER__
           const curSnap = extractLastAssistantSnippet();
           if (state.sawBusy) {
             if (!state.busyGoneAt) state.busyGoneAt = now;
-            if (now - state.busyGoneAt >= 1200 && now - state.lastMutAt >= 900) {
+            // Busy (Stop button / streaming POST) disappearing is the strong
+            // "reply finished" signal. Do not also require DOM mutations to
+            // settle: chat pages mutate constantly (timers, quota, typing
+            // indicators), which previously suppressed the notification.
+            if (now - state.busyGoneAt >= 1200) {
               state.seq += 1;
-              state.snippet = (curSnap && !isSameAsSent(curSnap)) ? curSnap : '网页会话收到新回复';
+              state.snippet = (curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session';
               state.pending = false;
               stopTracking();
             }
@@ -1914,6 +1664,17 @@ __MAAM_AUTO_APPROVE_WATCHER__
           if (curSnap && curSnap !== state.baselineSnap && !isSameAsSent(curSnap) && now - state.sentAt >= 2000 && now - state.lastMutAt >= 1600) {
             state.seq += 1;
             state.snippet = curSnap;
+            state.pending = false;
+            stopTracking();
+            return;
+          }
+          // Fallback: some provider DOMs expose no readable assistant
+          // snippet and no Stop button. If the page changed after sending
+          // and has now settled, treat that as the reply arriving instead
+          // of silently never notifying.
+          if (now - state.sentAt >= 10000 && state.lastMutAt > state.sentAt + 800 && now - state.lastMutAt >= 3000) {
+            state.seq += 1;
+            state.snippet = (curSnap && !isSameAsSent(curSnap)) ? curSnap : 'New reply in the web session';
             state.pending = false;
             stopTracking();
           }
@@ -1974,10 +1735,19 @@ __MAAM_AUTO_APPROVE_WATCHER__
         } catch (_) {}
       }, true);
 
+      document.addEventListener('submit', (e) => {
+        try {
+          const form = e.target && e.target.nodeType === 1 ? e.target : null;
+          const comp = form && form.querySelector ? form.querySelector('textarea, [contenteditable="true"], [role="textbox"]') : null;
+          const txt = comp ? readComposerText(comp) : '';
+          if (txt) armPending(txt);
+        } catch (_) {}
+      }, true);
+
       window.__maamPopWebReply = () => {
         if (state.seq > state.poppedSeq) {
           state.poppedSeq = state.seq;
-          return { seq: state.seq, snippet: state.snippet || '网页会话收到新回复' };
+          return { seq: state.seq, snippet: state.snippet || 'New reply in the web session' };
         }
         return null;
       };
@@ -2341,7 +2111,7 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
       return makeLoading();
     }
     if (host.endsWith('muse.ai') && /^\/blocked\b/.test(path)) {
-      return makePageError('账号需安全验证或受限，请在右侧处理');
+      return makePageError('Account needs security verification or is restricted. Please handle it in the account view.');
     }
     if (hasChatComposer && window.__maamAuthCheck && window.__maamAuthCheck.status === 'invalid') {
       if (Date.now() - (window.__maamAuthCheck.checkedAt || 0) > 5000) {
@@ -2386,9 +2156,9 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
           return makeLoggedOut(true);
         }
         if (ac.status === 'proxy_error') {
-          return makePageError('proxy:代理或风控拦截 (HTTP 403)，请更换代理后刷新');
+          return makePageError('Blocked by proxy or risk control (HTTP 403). Change proxy and refresh.');
         }
-        return makePageError(isDegradedMuseSettings ? '登录态异常，请退出或清理重登' : '页面出错，请检查代理或刷新重试');
+        return makePageError(isDegradedMuseSettings ? 'Session looks invalid. Sign out or clear and sign in again.' : 'Page error. Check your connection or refresh.');
       }
       if (!/^\/(settings|profile|account)\b/.test(path) && (!ac || ac.status !== 'ok')) {
         return makeLoading();
@@ -2862,22 +2632,22 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
           const fmtDomReset = (m) => {
             if (!m || !m[1]) return null;
             const s = m[1].trim();
-            return s ? (s.endsWith('重置') ? s : (s + ' 重置')) : null;
+            return s ? (s) : null;
           };
           const d = dPct !== null
             ? {
-                planLabel: '每日上限',
-                planValue: '已使用 ' + dPct + '%',
+                planLabel: 'Daily limit',
+                planValue: 'Used ' + dPct + '%',
                 planSubtext: fmtDomReset(mDailyReset),
                 planUsedPercent: dPct,
-                extraLabel: mPct !== null ? '每月上限' : null,
-                extraValue: mPct !== null ? ('已使用 ' + mPct + '%') : null,
+                extraLabel: mPct !== null ? 'Monthly limit' : null,
+                extraValue: mPct !== null ? ('Used ' + mPct + '%') : null,
                 extraSubtext: mPct !== null ? fmtDomReset(mMonthlyReset) : null,
                 extraUsedPercent: mPct
               }
             : {
-                planLabel: '每月上限',
-                planValue: '已使用 ' + mPct + '%',
+                planLabel: 'Monthly limit',
+                planValue: 'Used ' + mPct + '%',
                 planSubtext: fmtDomReset(mMonthlyReset),
                 planUsedPercent: mPct,
                 extraLabel: null,
@@ -2898,9 +2668,9 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
             if (max > 0) {
               const pct = Math.max(0, Math.min(100, Math.round((cur / max) * 100)));
               const d = {
-                planLabel: 'Hark 用量',
-                planValue: '已使用 ' + pct + '%',
-                planSubtext: '当前 ' + cur + ' / ' + max,
+                planLabel: 'Hark usage',
+                planValue: 'Used ' + pct + '%',
+                planSubtext: 'Current ' + cur + ' / ' + max,
                 planUsedPercent: pct,
                 extraLabel: null,
                 extraValue: null,
@@ -2914,10 +2684,10 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
         }
       }
 
-      if (window.__maamQuota && window.__maamQuota.text && window.__maamQuota.text !== '剩余额度 100%') {
+      if (window.__maamQuota && window.__maamQuota.text && window.__maamQuota.text !== 'Remaining 100%') {
         return { text: window.__maamQuota.text, pct: window.__maamQuota.pct, detail: null };
       }
-      return { text: '正在同步额度…', pct: null, detail: null };
+      return { text: 'Syncing quota…', pct: null, detail: null };
     };
 
     const avatar = extractAvatar();

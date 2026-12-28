@@ -164,8 +164,6 @@ pub struct ManagerSnapshot {
   pub official_relay_url: Option<String>,
   pub official_server_url: Option<String>,
   #[serde(default)]
-  pub protocol_capture_enabled: bool,
-  #[serde(default)]
   pub custom_providers: Vec<CustomProviderRecord>,
   #[serde(default)]
   pub prompt_templates: Vec<PromptTemplate>,
@@ -561,7 +559,6 @@ pub(crate) struct InnerState {
   lan_sync_cancel: Option<tokio::sync::oneshot::Sender<()>>,
   active_relay_drop: Option<crate::sync_bundle::ActiveRelayDrop>,
   pending_open_urls: HashMap<AccountKey, String>,
-  protocol_capture_enabled: bool,
   self_hosted_sync_status: crate::self_hosted_sync::SelfHostedSyncStatus,
   pub(crate) remote_hosts: HashMap<String, crate::storage::RemoteHostPresence>,
   last_direct_stream_push_ms: HashMap<String, u64>,
@@ -576,17 +573,6 @@ pub struct CachedMediaPayload {
   pub data_base64: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub text_content: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportProtocolCaptureResponse {
-  pub filename: String,
-  pub saved_path: Option<String>,
-  pub app_data_path: String,
-  pub download_id: Option<u64>,
-  pub entry_count: usize,
-  pub script_hint_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1128,7 +1114,6 @@ pub struct SessionManager {
   minimize_to_tray: AtomicBool,
   pub(crate) auto_approve: AtomicBool,
   ui_zoom_percent: AtomicU16,
-  protocol_capture: AtomicBool,
   main_window_focused: AtomicBool,
   ui_english: AtomicBool,
   notification_seq: std::sync::atomic::AtomicI32,
@@ -1311,9 +1296,8 @@ impl SessionManager {
       minimize_to_tray: AtomicBool::new(initial_minimize),
       auto_approve: AtomicBool::new(initial_auto_approve),
       ui_zoom_percent: AtomicU16::new(initial_ui_zoom),
-      protocol_capture: AtomicBool::new(false),
       main_window_focused: AtomicBool::new(true),
-      ui_english: AtomicBool::new(false),
+      ui_english: AtomicBool::new(true),
       notification_seq: std::sync::atomic::AtomicI32::new(100),
       notification_targets: std::sync::Mutex::new(HashMap::new()),
       alerted_account_states: std::sync::Mutex::new(HashSet::new()),
@@ -1416,7 +1400,6 @@ impl SessionManager {
         lan_sync_cancel: None,
         active_relay_drop: None,
         pending_open_urls: HashMap::new(),
-        protocol_capture_enabled: false,
         self_hosted_sync_status: Default::default(),
         remote_hosts: HashMap::new(),
         last_direct_stream_push_ms: HashMap::new(),
@@ -2139,7 +2122,15 @@ impl SessionManager {
             else {
               continue;
             };
-            if acc.lightweight_chat {
+            // Only skip accounts that actually use the native direct stage
+            // (they notify through that path). ChatGPT/Gemini carry a legacy
+            // lightweight_chat=true flag but now open as in-app web sessions,
+            // so they must be watched here or their replies never notify.
+            let uses_native_direct = key.provider_id.is_cue()
+              || (key.provider_id.is_xiaodou() && acc.lightweight_chat)
+              || ((key.provider_id.is_muse() || key.provider_id.is_hark())
+                && acc.lightweight_chat);
+            if uses_native_direct {
               continue;
             }
             let short_name = resolve_provider(&key.provider_id)
@@ -2211,7 +2202,8 @@ impl SessionManager {
   }
 
   fn notification_text<'a>(&self, chinese: &'a str, english: &'a str) -> &'a str {
-    if self.ui_english.load(Ordering::Relaxed) { english } else { chinese }
+    let _ = chinese;
+    english
   }
 
   #[cfg_attr(not(has_local_extensions), allow(dead_code))]
@@ -2222,8 +2214,8 @@ impl SessionManager {
       return match (has_media, english) {
         (true, true) => "[Image or attachment received]",
         (false, true) => "New reply received",
-        (true, false) => "[收到图片/附件回复]",
-        (false, false) => "收到新回复",
+        (true, false) => "[Image or attachment received]",
+        (false, false) => "New reply received",
       }.to_string();
     }
     let mut chars = trimmed.chars();
@@ -2771,7 +2763,6 @@ impl SessionManager {
       gemini_browser_waiting_uuid: locked.gemini_browser_waiting_uuid.clone(),
       official_relay_url: crate::sync_bundle::official_relay_url(),
       official_server_url: crate::self_hosted_sync::official_server_url(),
-      protocol_capture_enabled: locked.protocol_capture_enabled,
       custom_providers: locked.store.custom_providers.clone(),
       prompt_templates: locked.store.prompt_templates.clone(),
       notes: locked.store.notes.clone(),
@@ -4626,6 +4617,7 @@ impl SessionManager {
         .filter(|a| {
           a.provider_id.is_gemini()
             && a.auth_state == AuthState::Authenticated
+            && !a.paused
             && !crate::protocol_gemini::is_keepalive_paused(&a.uuid)
         })
         .filter_map(|a| {
@@ -4727,148 +4719,6 @@ impl SessionManager {
     let _ = crate::observability::flush_telemetry_once(&official_url, locale).await;
   }
 
-  async fn build_diagnostic_meta_and_auth(
-    &self,
-  ) -> (serde_json::Value, Option<String>, Option<String>, PathBuf) {
-    let official_url = crate::self_hosted_sync::official_server_url();
-    let locked = self.inner.lock().await;
-    let mut provider_counts: HashMap<String, usize> = HashMap::new();
-    let mut auth_count = 0usize;
-    for acc in &locked.store.accounts {
-      *provider_counts
-        .entry(acc.provider_id.as_str().to_string())
-        .or_insert(0) += 1;
-      if acc.auth_state == AuthState::Authenticated {
-        auth_count += 1;
-      }
-    }
-    let acct = &locked.store.cloud_account;
-    let is_official = acct.is_logged_in()
-      && official_url
-        .as_deref()
-        .is_some_and(|u| crate::self_hosted_sync::same_server_origin(u, &acct.server_url));
-    let official_token = is_official.then(|| acct.access_token.clone());
-    let is_pro = is_official
-      && acct.plan.eq_ignore_ascii_case("pro")
-      && (acct.plan_expires_at_ms == 0 || acct.plan_expires_at_ms > now_ms());
-
-    let meta = serde_json::json!({
-      "appVersion": env!("CARGO_PKG_VERSION"),
-      "platform": crate::observability::normalized_platform_name(),
-      "osInfo": crate::observability::os_info_label(),
-      "accountCount": locked.store.accounts.len(),
-      "authenticatedCount": auth_count,
-      "providerCounts": provider_counts,
-      "groupCount": locked.store.group_chats.len(),
-      "externalAgentCount": locked.store.external_agents.len(),
-      "proxyPoolCount": locked.store.proxy_pools.len(),
-      "relayProxyEnabled": locked.store.settings.relay_proxy.enabled,
-      "enableProtocolTransport": locked.store.settings.enable_protocol_transport,
-      "autoApprove": locked.store.settings.auto_approve,
-      "preventSleep": locked.store.settings.prevent_sleep,
-      "officialAccountLoggedIn": is_official,
-      "isPro": is_pro,
-      "cloudSyncProvider": format!("{:?}", locked.store.settings.webdav.provider),
-      "autoSyncEnabled": locked.store.settings.webdav.auto_sync_enabled,
-      "telemetryEnabled": locked.store.settings.telemetry_enabled,
-    });
-    (meta, official_url, official_token, locked.app_data_dir.clone())
-  }
-
-  pub async fn build_diagnostic_preview(&self) -> crate::observability::DiagnosticPreview {
-    let (meta, official_url, _, _) = self.build_diagnostic_meta_and_auth().await;
-    let (logs_preview, log_lines) = crate::observability::read_sanitized_logs(128 * 1024);
-    let byte_size = logs_preview.len();
-    crate::observability::DiagnosticPreview {
-      report_server_configured: official_url.is_some(),
-      platform: crate::observability::normalized_platform_name().to_string(),
-      app_version: env!("CARGO_PKG_VERSION").to_string(),
-      os_info: crate::observability::os_info_label(),
-      log_lines,
-      byte_size,
-      meta,
-      logs_preview,
-    }
-  }
-
-  pub async fn export_diagnostic_bundle(
-    &self,
-    app: &AppHandle,
-    summary: Option<String>,
-  ) -> Result<crate::observability::DiagnosticSubmitResult, String> {
-    let (meta, _, _, app_data_dir) = self.build_diagnostic_meta_and_auth().await;
-    let clean_summary = crate::observability::sanitize_diagnostic_text(
-      summary.as_deref().unwrap_or("").trim(),
-    );
-    let (logs, log_lines) = crate::observability::read_sanitized_logs(256 * 1024);
-    let meta_pretty = serde_json::to_string_pretty(&meta).unwrap_or_else(|_| "{}".to_string());
-    let bundle = format!(
-      "=== Tufan Diagnostic Bundle ===\nGeneratedAtMs: {}\nSummary: {}\n\n--- Environment Meta (Sanitized) ---\n{}\n\n--- Logs (Sanitized) ---\n{}\n",
-      now_ms(),
-      if clean_summary.is_empty() { "(none)" } else { &clean_summary },
-      meta_pretty,
-      if logs.is_empty() { "(no logs recorded)" } else { &logs }
-    );
-    let byte_size = bundle.len();
-    let filename = format!("tufan-diag-{}.txt", now_ms() / 1000);
-    #[cfg(desktop)]
-    let configured_dir = self.configured_download_directory();
-    #[cfg(not(desktop))]
-    let configured_dir: Option<PathBuf> = None;
-    let base_dir = configured_dir
-      .or_else(|| app.path().download_dir().ok().filter(|p| p.is_dir()))
-      .unwrap_or_else(|| app_data_dir.clone());
-    let dest = base_dir.join(&filename);
-    let fallback_dest = app_data_dir.join(&filename);
-    let written_path = if std::fs::write(&dest, bundle.as_bytes()).is_ok() {
-      dest
-    } else {
-      std::fs::write(&fallback_dest, bundle.as_bytes())
-        .map_err(|e| format!("写入本地诊断日志失败: {e}"))?;
-      fallback_dest
-    };
-    crate::observability::record_feature("diag.export");
-    let path_str = written_path.to_string_lossy().to_string();
-    Ok(crate::observability::DiagnosticSubmitResult {
-      report_id: None,
-      uploaded: false,
-      saved_local_path: Some(path_str.clone()),
-      log_lines,
-      byte_size,
-      message: format!("已导出脱敏诊断日志：{path_str}"),
-    })
-  }
-
-  pub async fn submit_diagnostic_report(
-    &self,
-    _app: &AppHandle,
-    summary: Option<String>,
-  ) -> Result<crate::observability::DiagnosticSubmitResult, String> {
-    let (meta, official_url, official_token, _) = self.build_diagnostic_meta_and_auth().await;
-    let Some(base_url) = official_url else {
-      return Err("当前安装包未配置官方日志接收服务，请改用「导出本地日志」发给开发者".to_string());
-    };
-    let clean_summary = summary.as_deref().unwrap_or("").trim();
-    let (logs, log_lines) = crate::observability::read_sanitized_logs(256 * 1024);
-    let byte_size = logs.len();
-    let report_id = crate::observability::submit_diagnostic_report_to_server(
-      &base_url,
-      official_token.as_deref(),
-      clean_summary,
-      &meta,
-      &logs,
-    )
-    .await?;
-    crate::observability::record_feature("diag.submit");
-    Ok(crate::observability::DiagnosticSubmitResult {
-      report_id: Some(report_id.clone()),
-      uploaded: true,
-      saved_local_path: None,
-      log_lines,
-      byte_size,
-      message: format!("脱敏日志已上报，工单号：{report_id}"),
-    })
-  }
 }
 
 #[cfg(desktop)]

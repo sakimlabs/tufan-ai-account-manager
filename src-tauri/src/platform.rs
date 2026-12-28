@@ -3677,7 +3677,7 @@ pub async fn read_macos_cookie_specs_for_hosts(
   res?
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub async fn write_cookie_clipboard(app: &tauri::AppHandle, header: String) -> Result<(), String> {
   #[cfg(target_os = "macos")]
   use arboard::SetExtApple;
@@ -3685,21 +3685,24 @@ pub async fn write_cookie_clipboard(app: &tauri::AppHandle, header: String) -> R
   use arboard::SetExtWindows;
 
   if header.is_empty() {
-    return Err("该账号暂无可复制的 Cookie，请先登录".to_string());
+    return Err("No cookies to copy for this account. Sign in first.".to_string());
   }
   let (sender, receiver) = tokio::sync::oneshot::channel();
   app
     .run_on_main_thread(move || {
       let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+        #[cfg(any(target_os = "macos", windows))]
         let text = clipboard.set().exclude_from_history();
         #[cfg(windows)]
         let text = text.exclude_from_cloud().exclude_from_monitoring();
+        #[cfg(target_os = "linux")]
+        let text = clipboard.set();
         text.text(header)
       });
-      let _ = sender.send(result.map_err(|_| "无法写入系统剪贴板，请重试".to_string()));
+      let _ = sender.send(result.map_err(|_| "Could not write to the system clipboard. Try again.".to_string()));
     })
-    .map_err(|_| "无法写入系统剪贴板，请重试".to_string())?;
-  receiver.await.map_err(|_| "写入系统剪贴板中断".to_string())?
+    .map_err(|_| "Could not write to the system clipboard. Try again.".to_string())?;
+  receiver.await.map_err(|_| "Clipboard write was interrupted.".to_string())?
 }
 
 const SESSION_COOKIE_FALLBACK_MAX_AGE_SECS: i64 = 7 * 86_400;
@@ -5164,7 +5167,7 @@ pub fn focus_main_window(app: &tauri::AppHandle) {
 
 #[cfg(target_os = "macos")]
 fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), String> {
-  const RELAY_MARKER: &str = "v4";
+  const RELAY_MARKER: &str = "v5";
   let lsreg = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
   let _ = std::fs::create_dir_all(app_data_dir);
 
@@ -5181,7 +5184,7 @@ fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), Stri
 
   let relay_dir = app_data_dir.join("cue-relay");
   let _ = std::fs::create_dir_all(&relay_dir);
-  let relay_app = relay_dir.join("叠号.app");
+  let relay_app = relay_dir.join("Tufan AI Account Manager.app");
   let plist_path = relay_app.join("Contents/Info.plist");
   let marker_path = relay_app.join("Contents/Resources/relay-version");
   if relay_app.exists()
@@ -5225,8 +5228,8 @@ fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), Stri
     r#"[{"CFBundleURLName":"Cue Auth Callback","CFBundleURLSchemes":["cuedev"]}]"#;
   let plutil_args: [&[&str]; 5] = [
     &["-replace", "CFBundleIdentifier", "-string", "com.sakimlabs.tufanai.cue-relay"],
-    &["-replace", "CFBundleName", "-string", "叠号"],
-    &["-replace", "CFBundleDisplayName", "-string", "叠号"],
+    &["-replace", "CFBundleName", "-string", "Tufan AI Account Manager"],
+    &["-replace", "CFBundleDisplayName", "-string", "Tufan AI Account Manager"],
     &["-replace", "LSUIElement", "-bool", "true"],
     &["-replace", "CFBundleURLTypes", "-json", url_types_json],
   ];
@@ -5565,9 +5568,9 @@ where
               return;
             }
             #[cfg(target_os = "android")]
-            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>叠号</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666;margin-bottom:20px\">正在自动返回「叠号」…</p><a href=\"hark-desktop://oauth-done\" style=\"display:inline-block;padding:10px 22px;background:#07c160;color:#fff;border-radius:8px;text-decoration:none;font-weight:600\">点击返回「叠号」</a><script>try{window.location.replace('hark-desktop://oauth-done');}catch(e){}setTimeout(function(){window.close()},500);</script></body></html>";
+            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Tufan AI Account Manager</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Sign-in complete</h3><p style=\"color:#666;margin-bottom:20px\">Returning to Tufan AI Account Manager…</p><a href=\"hark-desktop://oauth-done\" style=\"display:inline-block;padding:10px 22px;background:#07c160;color:#fff;border-radius:8px;text-decoration:none;font-weight:600\">Return to Tufan AI Account Manager</a><script>try{window.location.replace('hark-desktop://oauth-done');}catch(e){}setTimeout(function(){window.close()},500);</script></body></html>";
             #[cfg(not(target_os = "android"))]
-            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>叠号</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666\">正在返回「叠号」，您可以关闭此页面。</p><script>setTimeout(function(){window.close()},500)</script></body></html>";
+            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Tufan AI Account Manager</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Sign-in complete</h3><p style=\"color:#666\">Returning to Tufan AI Account Manager. You can close this page.</p><script>setTimeout(function(){window.close()},500)</script></body></html>";
             let resp = format!(
               "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
               body_html.len(),

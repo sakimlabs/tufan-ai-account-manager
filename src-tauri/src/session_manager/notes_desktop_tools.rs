@@ -2890,199 +2890,6 @@ impl SessionManager {
     })
   }
 
-  pub async fn set_protocol_capture_enabled(
-    self: &Arc<Self>,
-    app: &AppHandle,
-    enabled: bool,
-  ) -> Result<ManagerSnapshot, String> {
-    self.protocol_capture.store(enabled, Ordering::SeqCst);
-    #[cfg(desktop)]
-    let wv_labels: Vec<String> = {
-      let mut locked = self.inner.lock().await;
-      locked.protocol_capture_enabled = enabled;
-      locked.notice = Some(if enabled {
-        "已开启协议抓包诊断：请在账号页面触发一次授权点击或文件上传，再到设置中导出抓包".to_string()
-      } else {
-        "已关闭协议抓包诊断".to_string()
-      });
-      locked
-        .warm_pool
-        .values()
-        .map(|e| e.webview_label.clone())
-        .collect()
-    };
-    #[cfg(desktop)]
-    {
-      let flag = if enabled { "true" } else { "false" };
-      let reset_part = if enabled {
-        "if (typeof window.__maamInstallProtoCaptureHooks === 'function') window.__maamInstallProtoCaptureHooks(); if (typeof window.__maamProtoCaptureReset === 'function') window.__maamProtoCaptureReset();"
-      } else {
-        ""
-      };
-      let js = format!("(() => {{ try {{ window.__maamProtoCapture = {flag}; {reset_part} }} catch (_) {{}} }})()");
-      for label in wv_labels {
-        if let Some(wv) = app.get_webview(&label) {
-          let _ = wv.eval(&js);
-        }
-      }
-    }
-    #[cfg(not(desktop))]
-    {
-      let _ = app;
-      let mut locked = self.inner.lock().await;
-      locked.protocol_capture_enabled = enabled;
-    }
-    let snap = self.get_snapshot().await;
-    self.emit_snapshot(app, &snap);
-    Ok(snap)
-  }
-
-  pub async fn export_protocol_capture(
-    &self,
-    app: &AppHandle,
-  ) -> Result<ExportProtocolCaptureResponse, String> {
-    #[cfg(not(desktop))]
-    {
-      let _ = app;
-      Err("协议抓包诊断导出仅支持桌面端".to_string())
-    }
-    #[cfg(desktop)]
-    {
-      let (app_data_dir, targets) = {
-        let locked = self.inner.lock().await;
-        let list = locked
-          .warm_pool
-          .values()
-          .map(|e| {
-            let alias = locked
-              .store
-              .accounts
-              .iter()
-              .find(|a| a.provider_id == e.account_key.provider_id && a.uuid == e.account_key.uuid)
-              .map(|a| a.alias.clone())
-              .unwrap_or_else(|| e.account_key.uuid.clone());
-            (e.account_key.clone(), alias, e.webview_label.clone())
-          })
-          .collect::<Vec<_>>();
-        (locked.app_data_dir.clone(), list)
-      };
-
-      for (_, _, label) in &targets {
-        if let Some(wv) = app.get_webview(label) {
-          let _ = wv.eval(
-            "(() => { try { if (typeof window.__maamScanCaptureScripts === 'function') window.__maamScanCaptureScripts(); } catch (_) {} })()",
-          );
-        }
-      }
-      tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
-
-      let mut captured_views = Vec::new();
-      let mut entry_count = 0usize;
-      let mut script_hint_count = 0usize;
-      for (key, alias, label) in targets {
-        let Some(wv) = app.get_webview(&label) else {
-          continue;
-        };
-        let (tx, rx) = tokio::sync::oneshot::channel::<String>();
-        let tx_cell = Arc::new(std::sync::Mutex::new(Some(tx)));
-        let tx_inner = Arc::clone(&tx_cell);
-        let eval_script = r#"(() => {
-          try {
-            return JSON.stringify({
-              url: location.href,
-              logs: Array.isArray(window.__maamProtoCaptureLogs) ? window.__maamProtoCaptureLogs : [],
-              scriptHints: Array.isArray(window.__maamProtoScriptHints) ? window.__maamProtoScriptHints : [],
-              scripts: Array.isArray(window.__maamProtoScripts) ? window.__maamProtoScripts : [],
-              scanDone: window.__maamProtoScanDone === true
-            });
-          } catch (e) {
-            return JSON.stringify({ url: location.href, error: String(e), logs: [], scriptHints: [], scripts: [], scanDone: false });
-          }
-        })()"#;
-        if wv
-          .eval_with_callback(eval_script, move |raw| {
-            if let Some(sender) = tx_inner.lock().unwrap().take() {
-              let _ = sender.send(raw);
-            }
-          })
-          .is_err()
-        {
-          continue;
-        }
-        let Ok(Ok(raw)) = tokio::time::timeout(std::time::Duration::from_millis(1500), rx).await else {
-          continue;
-        };
-        let parsed = serde_json::from_str::<String>(&raw)
-          .ok()
-          .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-          .or_else(|| serde_json::from_str::<serde_json::Value>(&raw).ok())
-          .unwrap_or_else(|| serde_json::json!({ "raw": raw }));
-        entry_count += parsed
-          .get("logs")
-          .and_then(|v| v.as_array())
-          .map(|a| a.len())
-          .unwrap_or(0);
-        script_hint_count += parsed
-          .get("scriptHints")
-          .and_then(|v| v.as_array())
-          .map(|a| a.len())
-          .unwrap_or(0);
-        captured_views.push(serde_json::json!({
-          "providerId": key.provider_id,
-          "uuid": key.uuid,
-          "alias": alias,
-          "capture": parsed,
-        }));
-      }
-
-      let report = serde_json::json!({
-        "exportedAtMs": now_ms(),
-        "viewCount": captured_views.len(),
-        "entryCount": entry_count,
-        "scriptHintCount": script_hint_count,
-        "views": captured_views,
-      });
-      let pretty = serde_json::to_string_pretty(&report)
-        .map_err(|e| format!("序列化抓包日志失败: {e}"))?;
-
-      let app_data_file = app_data_dir.join("protocol-capture.json");
-      std::fs::write(&app_data_file, pretty.as_bytes())
-        .map_err(|e| format!("写入抓包日志失败: {e}"))?;
-
-      let filename = format!("maam-protocol-capture-{}.json", now_ms() / 1000);
-      let base_dir = self
-        .configured_download_directory()
-        .or_else(|| app.path().download_dir().ok().filter(|p| p.is_dir()))
-        .unwrap_or_else(|| app_data_dir.clone());
-      let dl_dest = base_dir.join(&filename);
-      let (saved_path, download_id) = if std::fs::write(&dl_dest, pretty.as_bytes()).is_ok() {
-        let id = self.download_counter.fetch_add(1, Ordering::SeqCst);
-        self.record_recent_download(id, dl_dest.clone());
-        (Some(dl_dest.to_string_lossy().to_string()), Some(id))
-      } else {
-        (None, None)
-      };
-
-      let app_data_path = app_data_file.to_string_lossy().to_string();
-      let mut locked = self.inner.lock().await;
-      locked.notice = Some(format!(
-        "已导出抓包诊断（{entry_count} 条请求/帧，{script_hint_count} 条脚本线索）：{app_data_path}"
-      ));
-      let snap = Self::snapshot_from_locked(&locked);
-      drop(locked);
-      self.emit_snapshot(app, &snap);
-
-      Ok(ExportProtocolCaptureResponse {
-        filename,
-        saved_path,
-        app_data_path,
-        download_id,
-        entry_count,
-        script_hint_count,
-      })
-    }
-  }
-
   pub async fn reload_account(
     self: &Arc<Self>,
     app: &AppHandle,
@@ -3110,6 +2917,9 @@ impl SessionManager {
         else {
           return Err("未找到对应的账号记录".to_string());
         };
+        if acc.paused {
+          return Ok(Self::snapshot_from_locked(&locked));
+        }
         let spec = resolve_provider(&provider_id)
           .ok_or_else(|| "未找到对应的服务配置".to_string())?;
         if !spec.info.enabled {
@@ -3195,6 +3005,9 @@ impl SessionManager {
       else {
         return false;
       };
+      if acc.paused {
+        return false;
+      }
       let Ok(proxy) = Self::resolve_account_effective_proxy(&locked.store, acc) else {
         return false;
       };

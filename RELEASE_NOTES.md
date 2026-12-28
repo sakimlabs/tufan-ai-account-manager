@@ -1,7 +1,5 @@
-- Fixed in-app update download (ACL permission error).
-- DeepSeek section added; official icons for Muse, ChatGPT, Gemini, Claude and DeepSeek.
-- New clear app icon.
-- Removed Translation & Agent Accounts, Desktop Control and MCP Extensions.
-- Removed Import Cookie from Add account; account Edit button now visible and functional.
-- Fixed selection toolbar colors, notification/tray branding and global hotkey registration error.
-- Backup and Restore are now separate buttons with save-location and file-picker dialogs.
+- Premium glassy Home and provider dashboards with premium Total, Active, Paused and Need sign in stat cards.
+- Drag and drop accounts in the left list to set their serial order for every provider; dashboards show the same order.
+- Quota bar fixed: the orange/red portion matches Used % and the remaining portion stays green; Used % in orange and % left in green.
+- Clean white premium Light theme for dashboards, About and Settings with clear contrast; Dark remains the default for new installs.
+- Brighter, clearer text and fixed Accent Color swatches showing their real colors.

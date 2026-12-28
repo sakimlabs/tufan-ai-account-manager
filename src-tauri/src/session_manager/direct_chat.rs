@@ -311,9 +311,10 @@ impl SessionManager {
     outcome
   }
   pub(super) fn uses_native_direct_stage(acc: &AccountRecord) -> bool {
+    // ChatGPT (dot) and Gemini open as isolated in-app web sessions so
+    // sign-up/sign-in happens inside the app (owner decision 2026-12-28);
+    // stored OAuth/cookie credentials are kept for quota/backup.
     acc.provider_id.is_cue()
-      || acc.provider_id.is_dot()
-      || acc.provider_id.is_gemini()
       || (acc.provider_id.is_xiaodou() && (!cfg!(desktop) || acc.lightweight_chat))
       || (acc.auth_state == AuthState::Authenticated
         && (acc.provider_id.is_hark() || acc.provider_id.is_muse())
@@ -397,7 +398,7 @@ impl SessionManager {
           }
         }
         if let Some(deferred) = Self::load_deferred_windows_cookies(&profile_dir) {
-          let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &spec.cookie_hosts());
+          let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &Self::entry_cookie_hosts(&spec));
           if !hdr.trim().is_empty() {
             let key_str = format!("{}:{}", base_key.provider_id.as_str(), base_key.uuid);
             {
@@ -616,7 +617,7 @@ impl SessionManager {
           .ok()
           .flatten();
           if let Some(deferred) = deferred_opt {
-            let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &spec.cookie_hosts());
+            let hdr = Self::build_cookie_header_for_hosts(&deferred.specs, &Self::entry_cookie_hosts(&spec));
             if !hdr.trim().is_empty() {
               let key_str = format!("{}:{}", base_key.provider_id.as_str(), base_key.uuid);
               {
@@ -828,6 +829,7 @@ impl SessionManager {
         .iter()
         .filter(|a| {
           a.auth_state == AuthState::Authenticated
+            && !a.paused
             && !a.lightweight_chat
             && (a.provider_id.is_muse()
               || a.provider_id.is_hark()
@@ -955,6 +957,9 @@ impl SessionManager {
         .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)
         .ok_or_else(|| "未找到对应的账号记录".to_string())?
         .clone();
+      if acc.paused {
+        return Ok(Self::snapshot_from_locked(&locked));
+      }
       let bound_thread_url = locked
         .store
         .cue_direct_chats
@@ -1104,9 +1109,21 @@ impl SessionManager {
           Ok(snap)
         }
         crate::protocol_client::ProtocolOutcome::NeedsAuth(msg) => {
-          self
-            .apply_logged_out_state_with_reason(app, key, 0, "muse_refresh_needs_auth")
-            .await;
+          // Grace right after a backup restore/sync: cookies may not be
+          // flushed into the live profile yet, so one failed probe must not
+          // flip the just-restored account to "Session expired".
+          let recently_restored = {
+            let locked = self.inner.lock().await;
+            locked
+              .recent_synced_cookie_keys
+              .get(&base_account_key(&key))
+              .is_some_and(|ts| now_ms().saturating_sub(*ts) <= 120_000)
+          };
+          if !recently_restored {
+            self
+              .apply_logged_out_state_with_reason(app, key.clone(), 0, "muse_refresh_needs_auth")
+              .await;
+          }
           let mut locked = self.inner.lock().await;
           if emit_notice {
             locked.notice = Some(msg);

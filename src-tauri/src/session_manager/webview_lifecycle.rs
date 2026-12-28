@@ -483,6 +483,8 @@ impl SessionManager {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
     let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
     let key = AccountKey { provider_id, uuid };
+    // Paused accounts are only resumed via the Pause/Resume button
+    // (set_accounts_paused). Opening/clicking one is a no-op.
     self.switch_account_internal(app, key, false).await
   }
 
@@ -531,6 +533,9 @@ impl SessionManager {
         .iter()
         .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)
         .ok_or_else(|| "未找到对应的 Muse 账号".to_string())?;
+      if acc.paused {
+        return Ok(Self::snapshot_from_locked(&locked));
+      }
       acc.lightweight_chat
     };
     if is_lightweight {
@@ -619,7 +624,7 @@ impl SessionManager {
           .store
           .accounts
           .iter()
-          .filter(|a| a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated)
+          .filter(|a| a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated && !a.paused)
           .map(|a| a.uuid.clone())
           .collect();
         let lws = locked
@@ -628,6 +633,7 @@ impl SessionManager {
           .iter()
           .filter(|a| {
             a.auth_state == AuthState::Authenticated
+              && !a.paused
               && a.lightweight_chat
               && (a.provider_id.is_hark()
                 || a.provider_id.is_muse()
@@ -693,11 +699,22 @@ impl SessionManager {
         }
         let active_key = locked.active_slot.as_ref().map(|s| s.account_key.clone());
         let auto_approve = locked.store.settings.auto_approve;
+        let paused_keys: HashSet<AccountKey> = locked
+          .store
+          .accounts
+          .iter()
+          .filter(|a| a.paused)
+          .map(|a| AccountKey {
+            provider_id: a.provider_id.clone(),
+            uuid: a.uuid.clone(),
+          })
+          .collect();
         locked
           .warm_pool
           .iter()
           .filter(|(k, entry)| {
-            (force || !entry.suspended.load(Ordering::SeqCst))
+            !paused_keys.contains(*k)
+              && (force || !entry.suspended.load(Ordering::SeqCst))
               && (force || !isolate_same_proxy || active_key.as_ref() == Some(*k))
           })
           .map(|(k, v)| {
@@ -804,7 +821,7 @@ impl SessionManager {
             .store
             .accounts
             .iter()
-            .filter(|a| a.auth_state == AuthState::Authenticated && !a.provider_id.is_cue())
+            .filter(|a| a.auth_state == AuthState::Authenticated && !a.paused && !a.provider_id.is_cue())
             .map(|a| AccountKey {
               provider_id: a.provider_id.clone(),
               uuid: a.uuid.clone(),
@@ -836,7 +853,9 @@ impl SessionManager {
             .store
             .accounts
             .iter()
-            .filter(|a| a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated)
+            .filter(|a| {
+              a.provider_id.is_cue() && a.auth_state == AuthState::Authenticated && !a.paused
+            })
             .map(|a| a.uuid.clone())
             .collect();
           let lws = locked
@@ -845,6 +864,7 @@ impl SessionManager {
             .iter()
             .filter(|a| {
               a.auth_state == AuthState::Authenticated
+                && !a.paused
                 && a.lightweight_chat
                 && (a.provider_id.is_hark()
                   || a.provider_id.is_muse()
@@ -918,6 +938,17 @@ impl SessionManager {
   ) -> Result<ManagerSnapshot, String> {
     {
       let locked = self.inner.lock().await;
+      // Hard guard: a paused account must never be activated by any
+      // path (click, refresh, restore, cold start, group, deep link).
+      // Only set_accounts_paused(false) + explicit open resumes it.
+      if locked
+        .store
+        .accounts
+        .iter()
+        .any(|a| a.provider_id == key.provider_id && a.uuid == key.uuid && a.paused)
+      {
+        return Ok(Self::snapshot_from_locked(&locked));
+      }
       if locked.active_group_id.is_none() {
         if let Some(slot) = &locked.active_slot {
           if slot.committed && slot.account_key == key && !is_cold_start {
@@ -2114,7 +2145,6 @@ impl SessionManager {
     let app_for_popup_dl = app.clone();
     let pending_for_popup_dl = Arc::clone(&pending_downloads);
 
-    let proto_capture_active = self.protocol_capture.load(Ordering::SeqCst);
     #[allow(unused_mut)]
     let mut builder = tauri::webview::WebviewBuilder::new(
       webview_label,
@@ -2125,13 +2155,8 @@ impl SessionManager {
     .focused(false)
     .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
     .initialization_script(&format!(
-      "window.__maamAutoApprove = {}; window.__maamProtoCapture = {};",
+      "window.__maamAutoApprove = {};",
       if self.auto_approve.load(Ordering::SeqCst) {
-        "true"
-      } else {
-        "false"
-      },
-      if proto_capture_active {
         "true"
       } else {
         "false"
@@ -2143,7 +2168,6 @@ impl SessionManager {
     ))
     .initialization_script(BACKGROUND_RAF_INIT_JS)
     .initialization_script(crate::site_adapters::NET_HOOK_INIT_JS)
-    .initialization_script(PROTOCOL_CAPTURE_INIT_JS)
     .initialization_script(desktop_bridge_js.to_string())
     .initialization_script(external_links_script);
 
@@ -3541,6 +3565,14 @@ impl SessionManager {
       if locked.store.pending_cleanup.contains(&key) {
         return Err("账号资料正在清理".to_string());
       }
+      if locked
+        .store
+        .accounts
+        .iter()
+        .any(|a| a.provider_id == key.provider_id && a.uuid == key.uuid && a.paused)
+      {
+        return Ok(None);
+      }
       if !allow_evict_for_group
         && !ignore_proxy_conflict
         && locked.store.settings.isolate_same_proxy_keep_alive
@@ -3748,6 +3780,9 @@ impl SessionManager {
             HashSet::new()
           };
           let is_eligible_cold = |a: &&AccountRecord| {
+            if a.paused {
+              return false;
+            }
             if a.provider_id.is_cue() || a.provider_id.is_xiaodou() || a.provider_id.is_dot() || a.provider_id.is_gemini() || a.lightweight_chat {
               return false;
             }
@@ -3769,14 +3804,14 @@ impl SessionManager {
             .accounts
             .iter()
             .filter(is_eligible_cold)
-            .find(|a| a.auth_state == AuthState::Authenticated && a.provider_id == locked.selected_provider_id)
+            .find(|a| a.auth_state == AuthState::Authenticated && !a.paused && a.provider_id == locked.selected_provider_id)
             .or_else(|| {
               locked
                 .store
                 .accounts
                 .iter()
                 .filter(is_eligible_cold)
-                .find(|a| a.auth_state == AuthState::Authenticated)
+                .find(|a| a.auth_state == AuthState::Authenticated && !a.paused)
             })
             .or_else(|| {
               locked
@@ -5639,7 +5674,7 @@ impl SessionManager {
         else {
           return;
         };
-        if account.auth_state == AuthState::LoggedOut {
+        if account.paused || account.auth_state == AuthState::LoggedOut {
           return;
         }
         if !force {

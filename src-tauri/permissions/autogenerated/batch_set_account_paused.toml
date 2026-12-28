@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-batch-set-account-paused"
+description = "Enables the batch_set_account_paused command without any pre-configured scope."
+commands.allow = ["batch_set_account_paused"]
+
+[[permission]]
+identifier = "deny-batch-set-account-paused"
+description = "Denies the batch_set_account_paused command without any pre-configured scope."
+commands.deny = ["batch_set_account_paused"]

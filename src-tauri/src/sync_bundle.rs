@@ -177,6 +177,8 @@ pub struct ExportSyncBundleResponse {
   pub bundle_json: String,
   pub account_count: usize,
   pub cookie_account_count: usize,
+  #[serde(default)]
+  pub cookie_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -267,10 +269,10 @@ pub struct LanServerStarted {
 pub fn validate_sync_passphrase(raw: &str) -> Result<String, String> {
   let trimmed = raw.trim();
   if trimmed.chars().count() < 4 {
-    return Err("同步口令至少需要 4 个字符".to_string());
+    return Err("Backup passphrase must be at least 4 characters. Enter the passphrase used when creating this backup.".to_string());
   }
   if trimmed.len() > 256 {
-    return Err("同步口令长度不能超过 256 字节".to_string());
+    return Err("Backup passphrase is too long (max 256 bytes).".to_string());
   }
   Ok(trimmed.to_string())
 }
@@ -328,45 +330,45 @@ pub fn decrypt_sync_bundle(bundle_json: &str, passphrase: &str) -> Result<SyncBu
   let pass = validate_sync_passphrase(passphrase)?;
   let trimmed = bundle_json.trim();
   if trimmed.is_empty() {
-    return Err("同步备份内容不能为空".to_string());
+    return Err("No backup file loaded. Choose a .maam backup file first.".to_string());
   }
   if trimmed.len() > MAX_SYNC_BODY_BYTES {
-    return Err("同步备份文件过大".to_string());
+    return Err("Backup file is too large.".to_string());
   }
   let env: EncryptedSyncEnvelope =
-    serde_json::from_str(trimmed).map_err(|_| "同步备份格式无效，请确认使用 .maam 加密文件".to_string())?;
+    serde_json::from_str(trimmed).map_err(|_| "This is not a valid backup file. Choose an encrypted .maam file created by this app.".to_string())?;
   if env.magic != SYNC_BUNDLE_MAGIC
     || (env.version != SYNC_BUNDLE_VERSION && env.version != SYNC_BUNDLE_GZIP_VERSION)
   {
-    return Err("不支持的同步备份版本".to_string());
+    return Err("Unsupported backup file version.".to_string());
   }
   if env.cipher != "aes-256-gcm" || env.kdf != "pbkdf2-sha256" {
-    return Err("不支持的加密算法".to_string());
+    return Err("Unsupported backup encryption.".to_string());
   }
   if !(10_000..=1_000_000).contains(&env.iterations) {
-    return Err("同步备份加密参数无效".to_string());
+    return Err("Backup file is corrupted (invalid encryption parameters).".to_string());
   }
 
   let salt = B64
     .decode(env.salt_b64.trim())
-    .map_err(|_| "同步备份数据损坏（salt）".to_string())?;
+    .map_err(|_| "Backup file is corrupted (salt).".to_string())?;
   let nonce_bytes = B64
     .decode(env.nonce_b64.trim())
-    .map_err(|_| "同步备份数据损坏（nonce）".to_string())?;
+    .map_err(|_| "Backup file is corrupted (nonce).".to_string())?;
   let ciphertext = B64
     .decode(env.ciphertext_b64.trim())
-    .map_err(|_| "同步备份数据损坏（ciphertext）".to_string())?;
+    .map_err(|_| "Backup file is corrupted (ciphertext).".to_string())?;
   if nonce_bytes.len() != 12 {
-    return Err("同步备份 nonce 长度无效".to_string());
+    return Err("Backup file is corrupted (nonce length).".to_string());
   }
 
   let mut key = [0u8; 32];
   pbkdf2_hmac::<Sha256>(pass.as_bytes(), &salt, env.iterations, &mut key);
-  let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "初始化解密器失败".to_string())?;
+  let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "Failed to initialize decryption.".to_string())?;
   let nonce = Nonce::from_slice(&nonce_bytes);
   let plaintext = cipher
     .decrypt(nonce, ciphertext.as_ref())
-    .map_err(|_| "同步口令错误或备份文件已损坏".to_string())?;
+    .map_err(|_| "Wrong backup passphrase, or the backup file is corrupted. Check the passphrase and try again.".to_string())?;
 
   let json_bytes = if plaintext.starts_with(&[0x1f, 0x8b]) {
     use std::io::Read as _;
@@ -375,9 +377,9 @@ pub fn decrypt_sync_bundle(bundle_json: &str, passphrase: &str) -> Result<SyncBu
     dec
       .take((MAX_SYNC_DECOMPRESSED_BYTES + 1) as u64)
       .read_to_end(&mut out)
-      .map_err(|_| "同步备份解压失败".to_string())?;
+      .map_err(|_| "Backup file is corrupted (decompression failed).".to_string())?;
     if out.len() > MAX_SYNC_DECOMPRESSED_BYTES {
-      return Err("同步备份解压后体积过大".to_string());
+      return Err("Backup file is too large after decompression.".to_string());
     }
     out
   } else {
@@ -385,7 +387,7 @@ pub fn decrypt_sync_bundle(bundle_json: &str, passphrase: &str) -> Result<SyncBu
   };
 
   serde_json::from_slice::<SyncBundlePayload>(&json_bytes)
-    .map_err(|e| format!("同步备份内容解析失败: {e}"))
+    .map_err(|e| format!("Backup contents could not be read: {e}"))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1219,7 +1221,7 @@ pub fn decrypt_relay_drop(response_json: &str, key: &[u8; 32]) -> Result<SyncBun
     .decode(drop.ciphertext.trim())
     .map_err(|_| "中转密文数据损坏".to_string())?;
 
-  let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "初始化解密器失败".to_string())?;
+  let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "Failed to initialize decryption.".to_string())?;
   let nonce = Nonce::from_slice(&nonce_vec);
   let plaintext = cipher
     .decrypt(nonce, ciphertext.as_ref())
@@ -2647,6 +2649,7 @@ mod tests {
         cue_agents: Vec::new(),
         active_cue_agent_uid: None,
         video_quota_cooldown_until_ms: None,
+      paused: false,
       }],
       account_cookies: cookies,
       dot_oauth_credentials: BTreeMap::new(),
@@ -2705,7 +2708,7 @@ mod tests {
 
     let encrypted = encrypt_sync_bundle(&payload, "pass1234").expect("encrypt ok");
     let err = decrypt_sync_bundle(&encrypted, "wrong999").unwrap_err();
-    assert!(err.contains("口令错误"));
+    assert!(err.contains("Wrong backup passphrase"));
     let dec = decrypt_sync_bundle(&encrypted, "pass1234").expect("decrypt ok");
     assert_eq!(dec.accounts.len(), 1);
     assert_eq!(dec.accounts[0].alias, "work@example.com");

@@ -1415,18 +1415,52 @@ pub mod desktop_browser_login {
     }
   }
 
+  // Chrome/Edge keep the Cookies database open with a sharing lock on
+  // Windows; a plain fs::copy then fails with "being used by another
+  // process". Open with shared read access and retry briefly instead.
+  fn copy_file_shared(src: &Path, dst: &Path) -> std::io::Result<u64> {
+    let mut last_err: Option<std::io::Error> = None;
+    for attempt in 0..6 {
+      if attempt > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+      }
+      match copy_file_shared_once(src, dst) {
+        Ok(n) => return Ok(n),
+        Err(e) => last_err = Some(e),
+      }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "copy failed")))
+  }
+
+  fn copy_file_shared_once(src: &Path, dst: &Path) -> std::io::Result<u64> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(windows)]
+    {
+      use std::os::windows::fs::OpenOptionsExt;
+      // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+      opts.share_mode(0x1 | 0x2 | 0x4);
+    }
+    let mut input = opts.open(src)?;
+    let mut output = std::fs::File::create(dst)?;
+    let copied = std::io::copy(&mut input, &mut output)?;
+    output.sync_all().ok();
+    Ok(copied)
+  }
+
   fn copy_sqlite_with_sidecars(src: &Path) -> Result<(TempSqliteDir, PathBuf), String> {
     if !src.is_file() {
-      return Err("SQLite 文件不存在".to_string());
+      return Err("Browser database file not found".to_string());
     }
     let dir = std::env::temp_dir().join(format!("tufan_gemini_db_{}", Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建临时目录失败: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create a temporary folder: {e}"))?;
     let file_name = src
       .file_name()
       .and_then(|s| s.to_str())
       .unwrap_or("db.sqlite");
     let dst = dir.join(file_name);
-    std::fs::copy(src, &dst).map_err(|e| format!("复制浏览器数据库失败: {e}"))?;
+    copy_file_shared(src, &dst)
+      .map_err(|e| format!("Could not read the browser cookie file (it may be locked): {e}"))?;
     for suffix in ["-wal", "-shm"] {
       let mut sidecar_os = src.as_os_str().to_os_string();
       sidecar_os.push(suffix);
@@ -1434,7 +1468,7 @@ pub mod desktop_browser_login {
       if sidecar_src.is_file() {
         let mut sidecar_dst_os = dst.as_os_str().to_os_string();
         sidecar_dst_os.push(suffix);
-        let _ = std::fs::copy(&sidecar_src, PathBuf::from(sidecar_dst_os));
+        let _ = copy_file_shared(&sidecar_src, &PathBuf::from(sidecar_dst_os));
       }
     }
     Ok((TempSqliteDir { dir }, dst))
@@ -1446,7 +1480,7 @@ pub mod desktop_browser_login {
       &copy_path,
       OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| format!("打开浏览器数据库失败: {e}"))?;
+    .map_err(|e| format!("Could not open the browser database: {e}"))?;
     Ok((guard, conn))
   }
 

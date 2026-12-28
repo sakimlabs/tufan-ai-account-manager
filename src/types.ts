@@ -473,6 +473,7 @@ export interface AccountRecord {
   cueAgents?: CueAgentProfile[];
   activeCueAgentUid?: string | null;
   videoQuotaCooldownUntilMs?: number | null;
+  paused?: boolean;
 }
 
 export interface ConflictItem {
@@ -844,7 +845,6 @@ export interface ManagerSnapshot {
   geminiBrowserWaitingUuid?: string | null;
   officialRelayUrl?: string | null;
   officialServerUrl?: string | null;
-  protocolCaptureEnabled?: boolean;
   customProviders?: CustomProviderRecord[];
   promptTemplates?: PromptTemplate[];
   notes?: NoteRecord[];
@@ -908,6 +908,7 @@ export interface ExportSyncBundleResponse {
   bundleJson: string;
   accountCount: number;
   cookieAccountCount: number;
+  cookieCount?: number;
 }
 
 export interface SponsorItem {
@@ -1188,26 +1189,6 @@ export interface CommunityQrInfo {
   githubUrl: string;
   updatedAt: string | null;
   source: string;
-}
-
-export interface DiagnosticPreview {
-  reportServerConfigured: boolean;
-  platform: string;
-  appVersion: string;
-  osInfo: string;
-  logLines: number;
-  byteSize: number;
-  meta: Record<string, unknown>;
-  logsPreview: string;
-}
-
-export interface DiagnosticSubmitResult {
-  reportId: string | null;
-  uploaded: boolean;
-  savedLocalPath: string | null;
-  logLines: number;
-  byteSize: number;
-  message: string;
 }
 
 export interface TurnstilePublicConfig {

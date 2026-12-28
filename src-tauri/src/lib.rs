@@ -173,6 +173,38 @@ async fn batch_set_account_group(
 }
 
 #[tauri::command]
+async fn set_account_paused(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  provider_id: String,
+  uuid: String,
+  paused: bool,
+) -> Result<ManagerSnapshot, String> {
+  let pid = providers::ProviderId::parse(&provider_id)
+    .ok_or_else(|| "Invalid provider".to_string())?;
+  mgr
+    .set_accounts_paused(
+      &app,
+      &[storage::AccountKey {
+        provider_id: pid,
+        uuid,
+      }],
+      paused,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn batch_set_account_paused(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  account_keys: Vec<storage::AccountKey>,
+  paused: bool,
+) -> Result<ManagerSnapshot, String> {
+  mgr.set_accounts_paused(&app, &account_keys, paused).await
+}
+
+#[tauri::command]
 async fn rename_account_group(
   mgr: State<'_, Arc<SessionManager>>,
   old_name: String,
@@ -689,31 +721,6 @@ async fn export_chat_markdown(
     return Err("仅账号管理页可以导出对话记录".to_string());
   }
   mgr.export_chat_markdown(&app, &filename, &content).await
-}
-
-#[tauri::command]
-async fn set_protocol_capture_enabled(
-  app: AppHandle,
-  mgr: State<'_, Arc<SessionManager>>,
-  webview: tauri::Webview,
-  enabled: bool,
-) -> Result<ManagerSnapshot, String> {
-  if webview.label() != "manager" {
-    return Err("仅账号管理页可以切换协议抓包诊断".to_string());
-  }
-  mgr.set_protocol_capture_enabled(&app, enabled).await
-}
-
-#[tauri::command]
-async fn export_protocol_capture(
-  app: AppHandle,
-  mgr: State<'_, Arc<SessionManager>>,
-  webview: tauri::Webview,
-) -> Result<session_manager::ExportProtocolCaptureResponse, String> {
-  if webview.label() != "manager" {
-    return Err("仅账号管理页可以导出协议抓包日志".to_string());
-  }
-  mgr.export_protocol_capture(&app).await
 }
 
 #[tauri::command]
@@ -1805,43 +1812,6 @@ fn record_telemetry_feature(feature: String) {
 #[tauri::command]
 fn record_client_diagnostic_log(level: String, category: String, message: String) {
   observability::log_event(&level, &category, &message);
-}
-
-#[tauri::command]
-async fn build_diagnostic_preview(
-  mgr: State<'_, Arc<SessionManager>>,
-  webview: tauri::Webview,
-) -> Result<observability::DiagnosticPreview, String> {
-  if webview.label() != "manager" {
-    return Err("仅账号管理页可预览诊断日志".to_string());
-  }
-  Ok(mgr.build_diagnostic_preview().await)
-}
-
-#[tauri::command]
-async fn export_diagnostic_bundle(
-  app: AppHandle,
-  mgr: State<'_, Arc<SessionManager>>,
-  webview: tauri::Webview,
-  summary: Option<String>,
-) -> Result<observability::DiagnosticSubmitResult, String> {
-  if webview.label() != "manager" {
-    return Err("仅账号管理页可导出诊断日志".to_string());
-  }
-  mgr.export_diagnostic_bundle(&app, summary).await
-}
-
-#[tauri::command]
-async fn submit_diagnostic_report(
-  app: AppHandle,
-  mgr: State<'_, Arc<SessionManager>>,
-  webview: tauri::Webview,
-  summary: Option<String>,
-) -> Result<observability::DiagnosticSubmitResult, String> {
-  if webview.label() != "manager" {
-    return Err("仅账号管理页可上报诊断日志".to_string());
-  }
-  mgr.submit_diagnostic_report(&app, summary).await
 }
 
 #[tauri::command]
@@ -4739,12 +4709,12 @@ pub fn run() {
       cancel_direct_message,
       retry_direct_message,
       export_chat_markdown,
-      set_protocol_capture_enabled,
-      export_protocol_capture,
       remove_account,
       batch_remove_accounts,
       reorder_accounts,
       batch_set_account_group,
+      set_account_paused,
+      batch_set_account_paused,
       rename_account_group,
       reorder_providers,
       reorder_group_chats,
@@ -4885,9 +4855,6 @@ pub fn run() {
       poll_wechat_ilink_qr_login,
       record_telemetry_feature,
       record_client_diagnostic_log,
-      build_diagnostic_preview,
-      export_diagnostic_bundle,
-      submit_diagnostic_report,
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")

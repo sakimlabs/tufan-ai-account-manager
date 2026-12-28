@@ -30,6 +30,7 @@
       cue_agents: Vec::new(),
       active_cue_agent_uid: None,
       video_quota_cooldown_until_ms: None,
+      paused: false,
     }
   }
 
@@ -104,6 +105,18 @@
       classify_top_level_url(&muse, &google_oauth, false),
       NavigationDecision::ExternalGoogleOAuth
     );
+    // ChatGPT/Gemini sign in inside the app, including Google sign-in.
+    for pid in [ProviderId::dot(), ProviderId::gemini()] {
+      let spec = resolve_provider(&pid).unwrap();
+      assert_eq!(
+        classify_top_level_url(&spec, &google_oauth, false),
+        NavigationDecision::AllowHttps
+      );
+    }
+    let chatgpt = resolve_provider(&ProviderId::dot()).unwrap();
+    assert_eq!(chatgpt.info.entry_url, "https://chatgpt.com/");
+    let gemini = resolve_provider(&ProviderId::gemini()).unwrap();
+    assert_eq!(gemini.info.entry_url, "https://gemini.google.com/");
     let http_url = Url::parse("http://muse.ai/").unwrap();
     assert_eq!(
       classify_top_level_url(&muse, &http_url, false),

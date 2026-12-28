@@ -338,6 +338,7 @@ impl SessionManager {
         cue_agents: Vec::new(),
         active_cue_agent_uid: None,
         video_quota_cooldown_until_ms: None,
+      paused: false,
       };
       if new_record.proxy_pool_id.is_some() {
         if let Ok(Some(eff)) = Self::resolve_account_effective_proxy(&locked.store, &new_record) {
@@ -2106,11 +2107,24 @@ impl SessionManager {
       let json = platform::format_exported_cookies_json(&specs, (now_ms() / 1000) as i64);
       platform::mobile::copy_profile_cookie(app, &key.uuid, url.as_str(), Some(json)).await
     }
-    #[cfg(not(any(target_os = "macos", windows, mobile)))]
+    #[cfg(target_os = "linux")]
+    {
+      let allowed_hosts = spec.cookie_hosts();
+      drop(locked);
+      let specs = self
+        .read_linux_cookie_specs_for_hosts(app, &key, allowed_hosts)
+        .await?;
+      if specs.is_empty() {
+        return Err("No cookies to copy for this account. Sign in first.".to_string());
+      }
+      let json = platform::format_exported_cookies_json(&specs, (now_ms() / 1000) as i64);
+      platform::write_cookie_clipboard(app, json).await
+    }
+    #[cfg(not(any(target_os = "macos", windows, mobile, target_os = "linux")))]
     {
       drop(locked);
       let _ = (app, url);
-      Err("当前平台不支持复制 Cookie".to_string())
+      Err("Copying cookies is not supported on this platform.".to_string())
     }
   }
 
@@ -2295,7 +2309,18 @@ impl SessionManager {
 
     let result = async {
       platform::verify_desktop_profile_binding(&webview, uuid, &profile_dir).await?;
-      platform::read_windows_cookie_specs(&webview, allowed_hosts).await
+      // A cold-spawned WebView2 profile can report zero cookies before its
+      // cookie store finishes loading from disk; retry briefly instead of
+      // exporting a backup with no login session.
+      let mut specs = platform::read_windows_cookie_specs(&webview, allowed_hosts.clone()).await?;
+      for _ in 0..4 {
+        if !specs.is_empty() {
+          break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        specs = platform::read_windows_cookie_specs(&webview, allowed_hosts.clone()).await?;
+      }
+      Ok(specs)
     }
     .await;
 
@@ -2361,7 +2386,8 @@ impl SessionManager {
       for cookie in &cookies {
         let Some(domain) = cookie.domain() else { continue };
         let clean = domain.trim_start_matches('.').to_ascii_lowercase();
-        let allowed = allowed_hosts.iter().any(|h| {
+        // Empty host list = capture every cookie in the isolated profile.
+        let allowed = allowed_hosts.is_empty() || allowed_hosts.iter().any(|h| {
           let host = h.trim().trim_start_matches('.').to_ascii_lowercase();
           !host.is_empty() && (clean == host || clean.ends_with(&format!(".{host}")))
         });
@@ -2453,30 +2479,41 @@ impl SessionManager {
       .map(|h| h.trim().trim_start_matches('.').to_ascii_lowercase())
       .filter(|h| !h.is_empty())
       .collect();
-    let filtered = specs
+    // Only cookies a browser would send to these hosts, deduped by name
+    // (most specific domain wins). Sending every provider cookie (e.g.
+    // .facebook.com duplicates) to muse.ai made the auth probe fail and
+    // the account was falsely marked "Session expired" after restore.
+    let mut matched: Vec<&platform::ImportedCookieSpec> = specs
       .iter()
       .filter(|c| {
         if c.name.trim().is_empty() {
           return false;
         }
-        if hosts.is_empty() {
-          return true;
-        }
         let d = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
-        hosts.iter().any(|h| d == *h || d.ends_with(&format!(".{h}")))
+        !hosts.is_empty()
+          && hosts
+            .iter()
+            .any(|h| d == *h || d.ends_with(&format!(".{h}")) || h.ends_with(&format!(".{d}")))
       })
-      .map(|c| format!("{}={}", c.name.trim(), c.value))
-      .collect::<Vec<_>>()
-      .join("; ");
-    if !filtered.trim().is_empty() {
-      return filtered;
-    }
-    specs
-      .iter()
-      .filter(|c| !c.name.trim().is_empty())
+      .collect();
+    matched.sort_by_key(|c| std::cmp::Reverse(c.domain.len()));
+    let mut seen_names = std::collections::HashSet::new();
+    matched
+      .into_iter()
+      .filter(|c| seen_names.insert(c.name.trim().to_ascii_lowercase()))
       .map(|c| format!("{}={}", c.name.trim(), c.value))
       .collect::<Vec<_>>()
       .join("; ")
+  }
+
+  /// Host list a protocol/auth probe for this provider may use: only the
+  /// entry host (e.g. muse.ai), never every allowed host.
+  pub(super) fn entry_cookie_hosts(spec: &ProviderSpec) -> Vec<String> {
+    Url::parse(&spec.info.entry_url)
+      .ok()
+      .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+      .map(|h| vec![h])
+      .unwrap_or_default()
   }
 
   #[cfg(windows)]
@@ -2489,7 +2526,9 @@ impl SessionManager {
     let Some(deferred) = Self::load_deferred_windows_cookies(profile_dir) else {
       return;
     };
-    match platform::write_windows_cookie_specs(webview, &deferred.specs, &deferred.clear_hosts).await {
+    // Merge, never clear: an incomplete deferred set must not delete the
+    // valid session already in this account's profile.
+    match platform::write_windows_cookie_specs(webview, &deferred.specs, &[]).await {
       Ok(()) => {
         Self::clear_deferred_windows_cookies(profile_dir);
         let base_key = base_account_key(key);
@@ -2502,7 +2541,7 @@ impl SessionManager {
           sc.insert(key_str, deferred.specs.clone());
         }
         let cookie_hosts = resolve_provider(&key.provider_id)
-          .map(|s| s.cookie_hosts())
+          .map(|s| Self::entry_cookie_hosts(&s))
           .unwrap_or_default();
         let seeded_header = Self::build_cookie_header_for_hosts(&deferred.specs, &cookie_hosts);
         if !seeded_header.is_empty() {
@@ -2535,12 +2574,13 @@ impl SessionManager {
       let _ = (url, proxy_raw, profile_dir);
       let parsed_uuid = Uuid::parse_str(&key.uuid).map_err(|_| "账号资料标识无效".to_string())?;
       platform::write_macos_cookies_to_store(app, parsed_uuid, specs, clear_hosts).await?;
-      let seeded_header = specs
-        .iter()
-        .filter(|c| !c.name.trim().is_empty())
-        .map(|c| format!("{}={}", c.name.trim(), c.value))
-        .collect::<Vec<_>>()
-        .join("; ");
+      let seeded_header = Self::build_cookie_header_for_hosts(
+        specs,
+        &url
+          .host_str()
+          .map(|h| vec![h.to_ascii_lowercase()])
+          .unwrap_or_default(),
+      );
       if let Ok(mut cache) = self.windows_protocol_cookie_cache.lock() {
         let cache_key = base_account_key(key);
         if seeded_header.is_empty() {
@@ -2643,12 +2683,13 @@ impl SessionManager {
       }
       if apply_res.is_ok() {
         Self::clear_deferred_windows_cookies(profile_dir);
-        let seeded_header = specs
-          .iter()
-          .filter(|c| !c.name.trim().is_empty())
-          .map(|c| format!("{}={}", c.name.trim(), c.value))
-          .collect::<Vec<_>>()
-          .join("; ");
+        let seeded_header = Self::build_cookie_header_for_hosts(
+          specs,
+          &url
+            .host_str()
+            .map(|h| vec![h.to_ascii_lowercase()])
+            .unwrap_or_default(),
+        );
         if let Ok(mut cache) = self.windows_protocol_cookie_cache.lock() {
           let cache_key = base_account_key(key);
           if seeded_header.is_empty() {
@@ -2690,12 +2731,13 @@ impl SessionManager {
         clear_hosts.to_vec(),
       )
       .await?;
-      let seeded_header = specs
-        .iter()
-        .filter(|c| !c.name.trim().is_empty())
-        .map(|c| format!("{}={}", c.name.trim(), c.value))
-        .collect::<Vec<_>>()
-        .join("; ");
+      let seeded_header = Self::build_cookie_header_for_hosts(
+        specs,
+        &url
+          .host_str()
+          .map(|h| vec![h.to_ascii_lowercase()])
+          .unwrap_or_default(),
+      );
       if let Ok(mut cache) = self.windows_protocol_cookie_cache.lock() {
         let cache_key = base_account_key(key);
         if seeded_header.is_empty() {
@@ -3509,6 +3551,103 @@ impl SessionManager {
       return Err(err);
     }
     self.mark_store_dirty();
+    Ok(Self::snapshot_from_locked(&locked))
+  }
+
+  /// Pause/resume accounts. Pausing unloads the native webview (freeing
+  /// RAM) and excludes the account from quota sync, keepalive and prewarm;
+  /// session cookies and the profile directory are left untouched, so
+  /// Only this button path resumes a paused account; clicking/refreshing
+  /// it never does. Resuming restores the logged-in page.
+  pub async fn set_accounts_paused(
+    &self,
+    app: &AppHandle,
+    account_keys: &[AccountKey],
+    paused: bool,
+  ) -> Result<ManagerSnapshot, String> {
+    if account_keys.is_empty() {
+      return Err("Select at least one account".to_string());
+    }
+    let key_set: HashSet<(ProviderId, String)> = account_keys
+      .iter()
+      .filter_map(|k| normalize_uuid(&k.uuid).map(|u| (k.provider_id.clone(), u)))
+      .collect();
+    if key_set.is_empty() {
+      return Err("No valid account selected".to_string());
+    }
+    let mut locked = self.inner.lock().await;
+    let previous = locked.store.accounts.clone();
+    let mut changed = false;
+    let mut matched = 0usize;
+    for acc in &mut locked.store.accounts {
+      if key_set.contains(&(acc.provider_id.clone(), acc.uuid.clone())) {
+        matched += 1;
+        if acc.paused != paused {
+          acc.paused = paused;
+          changed = true;
+        }
+      }
+    }
+    if matched == 0 {
+      return Err("Account not found".to_string());
+    }
+    if changed {
+      if let Err(err) = locked.persist_metadata() {
+        locked.store.accounts = previous;
+        return Err(err);
+      }
+      self.mark_store_dirty();
+    }
+    if paused {
+      #[cfg(desktop)]
+      {
+        let keys: Vec<AccountKey> = key_set
+          .iter()
+          .map(|(provider_id, uuid)| AccountKey {
+            provider_id: provider_id.clone(),
+            uuid: uuid.clone(),
+          })
+          .collect();
+        let mut layout_dirty = false;
+        for key in &keys {
+          if let Some(entry) = locked.warm_pool.remove(key) {
+            Self::close_warm_entry(app, entry);
+            layout_dirty = true;
+          }
+          locked.prewarm_failed.remove(key);
+          locked
+            .desktop_extra_webviews
+            .retain(|(ek, ..)| ek != key);
+          if locked
+            .active_slot
+            .as_ref()
+            .is_some_and(|slot| &slot.account_key == key)
+          {
+            locked.active_slot = None;
+            self.active_view_id.store(0, Ordering::SeqCst);
+            layout_dirty = true;
+          }
+        }
+        if layout_dirty {
+          self.sync_visible_extra_view_ids(&locked);
+          Self::apply_desktop_layout_locked(app, &locked);
+        }
+      }
+      #[cfg(not(desktop))]
+      {
+        let _ = app;
+        if locked
+          .active_slot
+          .as_ref()
+          .is_some_and(|slot| {
+            key_set.contains(&(slot.account_key.provider_id.clone(), slot.account_key.uuid.clone()))
+          })
+        {
+          locked.active_slot = None;
+          self.active_view_id.store(0, Ordering::SeqCst);
+        }
+      }
+    }
     Ok(Self::snapshot_from_locked(&locked))
   }
 
