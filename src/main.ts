@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { APP_NAME, escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
+import packageJson from "../package.json";
 
 // Never surface raw Rust/plugin hotkey errors (e.g. "HotKey already
 // registered: HotKey { mods: ... }") in the UI.
@@ -2535,7 +2536,10 @@ const ICON_CHEVRON_RIGHT = `<svg width="12" height="12" viewBox="0 0 24 24" fill
 // TODO(rename): set to the owner's repository URL once it exists.
 const PROJECT_GITHUB_URL = "https://github.com/sakimlabs/tufan-ai-account-manager";
 const PROJECT_WEBSITE_URL = "https://sakim.xyz/";
-let appVersionCache = "";
+// Build-time version from package.json (kept in sync with tauri.conf.json
+// on every release bump) so the UI never shows "Version …" even if the
+// Tauri getVersion() call is unavailable or blocked by ACL.
+let appVersionCache = packageJson.version;
 void getVersion().then((v) => { if (v && v !== appVersionCache) { appVersionCache = v; render(); } }).catch(() => {});
 const ICON_WIN_MIN = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="6" x2="10" y2="6"/></svg>`;
 const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7" rx="0.8"/></svg>`;
