@@ -5109,7 +5109,7 @@ impl SessionManager {
                   if !probe.display_name.is_empty() {
                     Some(probe.display_name)
                   } else if consecutive_auth_ticks >= 3 {
-                    Some("已登录账号".to_string())
+                    Some("Signed-in account".to_string())
                   } else {
                     None
                   }
@@ -5513,7 +5513,7 @@ impl SessionManager {
 
     let was_authenticated = target.auth_state == AuthState::Authenticated;
     let alias = target.alias.clone();
-    let revert_placeholder = target.auto_alias && target.alias == "已登录账号";
+    let revert_placeholder = target.auto_alias && (target.alias == "已登录账号" || target.alias == "Signed-in account");
     let store_changed = revert_placeholder
       || !(target.auth_state == AuthState::LoggedOut
         && target.cookie_expires_at_ms.is_none()
@@ -5529,7 +5529,7 @@ impl SessionManager {
       }
       target.auth_state = AuthState::LoggedOut;
       if revert_placeholder {
-        target.alias = "待登录账号".to_string();
+        target.alias = "Account waiting to sign in".to_string();
       }
       target.cookie_expires_at_ms = None;
       target.cookie_session_only = false;
@@ -5802,7 +5802,8 @@ impl SessionManager {
         let cleaned = raw_soft.trim();
         if !cleaned.is_empty() && cleaned.len() <= 80 {
           let should_apply_soft = target.alias == "待登录账号"
-            || (cleaned != "已登录账号" && target.alias != cleaned);
+            || target.alias == "Account waiting to sign in"
+            || ((cleaned != "已登录账号" && cleaned != "Signed-in account") && target.alias != cleaned);
           if should_apply_soft {
             target.alias = cleaned.to_string();
             alias_updated = Some(cleaned.to_string());

@@ -1,3 +1,5 @@
+- Fixed a Chinese placeholder name ("Account waiting to sign in") that could appear for newly added accounts; the whole interface is English-only and existing placeholder names are migrated automatically.
+- Quota bars are now proportional everywhere (provider dashboard, paused account panel and account list): the used portion shows orange/red and the remaining portion green, matching the Used % / % left text.
 - Version display fixed: the app version now shows correctly on the Home dashboard under "active now" and in Settings → About (previously stuck on "Version …").
 - Reply notifications now work for every provider (Muse, ChatGPT, Gemini, Claude and DeepSeek): the watcher is always on, so replies arriving by voice, from another device or in the background also trigger a system notification and sound, not only typed messages.
 - Premium glassy Home and provider dashboards with premium Total, Active, Paused and Need sign in stat cards.

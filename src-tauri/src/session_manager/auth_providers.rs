@@ -416,7 +416,7 @@ impl SessionManager {
     } else {
       let snap = {
         let mut locked = self.inner.lock().await;
-        locked.notice = Some("收到 Cue 授权回调，但未匹配到待登录账号，请在对应 Cue 账号下重试或粘贴 Token".to_string());
+        locked.notice = Some("Received a Cue authorization callback, but no account waiting to sign in matched. Retry under the matching Cue account or paste a token.".to_string());
         Self::snapshot_from_locked(&locked)
       };
       self.emit_snapshot(app, &snap);

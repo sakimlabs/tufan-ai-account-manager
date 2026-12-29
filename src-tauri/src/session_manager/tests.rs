@@ -1453,7 +1453,7 @@
       .expect("logout should emit snapshot");
     let out_acc = &snap_out.accounts[0];
     assert_eq!(out_acc.auth_state, AuthState::LoggedOut);
-    assert_eq!(out_acc.alias, "待登录账号");
+    assert_eq!(out_acc.alias, "Account waiting to sign in");
     assert!(out_acc.auto_alias);
     assert_eq!(out_acc.quota_text.as_deref(), Some("已使用 7%"));
     assert_eq!(out_acc.quota_percent, Some(93));
