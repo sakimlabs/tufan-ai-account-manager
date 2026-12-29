@@ -203,14 +203,14 @@ impl SessionManager {
         let fallback_name = spec.info.short_name.trim();
         (
           if fallback_name.is_empty() {
-            "自定义账号".to_string()
+            "Custom account".to_string()
           } else {
             fallback_name.to_string()
           },
           false,
         )
       } else {
-        ("待登录账号".to_string(), true)
+        ("Account waiting to sign in".to_string(), true)
       }
     } else {
       (trimmed.to_string(), false)
@@ -439,7 +439,7 @@ impl SessionManager {
           .iter()
           .find(|a| a.provider_id == created_key.provider_id && a.uuid == created_key.uuid)
           .map(|a| a.alias.clone())
-          .unwrap_or_else(|| "待登录账号".to_string())
+          .unwrap_or_else(|| "Account waiting to sign in".to_string())
       };
 
       if switch_and_sync {
@@ -447,7 +447,7 @@ impl SessionManager {
         let _ = self.switch_account_internal(app, created_key.clone(), false).await?;
         let snap = {
           let mut locked = self.inner.lock().await;
-          locked.notice = Some("已通过 Cookie 添加一个账号".to_string());
+          locked.notice = Some("Added an account via cookie".to_string());
           Self::snapshot_from_locked(&locked)
         };
         self.emit_snapshot(app, &snap);
@@ -465,7 +465,7 @@ impl SessionManager {
         .iter()
         .find(|a| a.provider_id == created_key.provider_id && a.uuid == created_key.uuid)
         .map(|a| a.alias.clone())
-        .unwrap_or_else(|| "待登录账号".to_string())
+        .unwrap_or_else(|| "Account waiting to sign in".to_string())
     };
     if switch_and_sync {
       let snap = self.switch_account_internal(app, created_key.clone(), false).await?;

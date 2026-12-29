@@ -5336,9 +5336,9 @@ impl SessionManager {
           w.last_remote_exported_at_ms = 0;
         }
         w.last_sync_status = if is_register {
-          format!("已注册并登录账号 {}", auth.username)
+          format!("Registered and signed in as {}", auth.username)
         } else {
-          format!("已登录账号 {}", auth.username)
+          format!("Signed in as {}", auth.username)
         };
         if w.auto_sync_enabled && w.sync_passphrase.trim().chars().count() >= 4 {
           synced_cfg = Some(w.clone());

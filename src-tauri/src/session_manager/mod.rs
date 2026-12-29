@@ -1230,6 +1230,14 @@ impl SessionManager {
     }
     crate::providers::sync_custom_providers(&loaded.store.custom_providers);
     for acc in &mut loaded.store.accounts {
+      // English-only UI: migrate stored Chinese placeholder aliases.
+      if acc.auto_alias && acc.alias == "待登录账号" {
+        acc.alias = "Account waiting to sign in".to_string();
+        startup_store_dirty = true;
+      } else if acc.auto_alias && acc.alias == "已登录账号" {
+        acc.alias = "Signed-in account".to_string();
+        startup_store_dirty = true;
+      }
       if acc.provider_id.is_dot() && !acc.lightweight_chat {
         acc.lightweight_chat = true;
         startup_store_dirty = true;
@@ -1238,16 +1246,16 @@ impl SessionManager {
         let needs_fix = acc.auth_state != AuthState::Authenticated
           || acc.cookie_expires_at_ms.is_some()
           || acc.cookie_session_only
-          || (acc.auto_alias && acc.alias == "待登录账号");
+          || (acc.auto_alias && (acc.alias == "待登录账号" || acc.alias == "Account waiting to sign in"));
         if needs_fix {
           acc.auth_state = AuthState::Authenticated;
           acc.cookie_expires_at_ms = None;
           acc.cookie_session_only = false;
-          if acc.auto_alias && acc.alias == "待登录账号" {
+          if acc.auto_alias && (acc.alias == "待登录账号" || acc.alias == "Account waiting to sign in") {
             acc.alias = resolve_provider(&acc.provider_id)
               .map(|s| s.info.short_name)
               .filter(|s| !s.trim().is_empty())
-              .unwrap_or_else(|| "自定义账号".to_string());
+              .unwrap_or_else(|| "Custom account".to_string());
             acc.auto_alias = false;
           }
           startup_store_dirty = true;

@@ -26,7 +26,9 @@ function localizeProviderShortName(prov: Pick<ProviderInfo, "shortName"> | null 
 
 function localizeAccountAlias(alias: string | null | undefined): string {
   const clean = (alias ?? "").trim();
-  return clean === "已登录账号" ? t("已登录账号") : (alias ?? "");
+  if (clean === "已登录账号" || clean === "Signed-in account") return "Signed-in account";
+  if (clean === "待登录账号" || clean === "Account waiting to sign in") return "Account waiting to sign in";
+  return alias ?? "";
 }
 
 function trackFeature(_feature: string): void {
@@ -4487,6 +4489,18 @@ function providerQuotaLabel(acc: AccountRecord): string {
   return `${name}${usesNativeDirectStage(acc) ? t(" ⚡协议") : t(" · 网页")}`;
 }
 
+
+// Quota bar: proportional inline gradient (used = orange/red, remaining = green).
+// Inline gradient avoids relying on flex-basis/var(--used) which rendered full-green in WebView2.
+function quotaBarTrackStyle(usedPct: number | null | undefined): string {
+  const u = Math.max(0, Math.min(100, Math.round(usedPct ?? 0)));
+  return `background:linear-gradient(90deg,#f97316 0%,#ef4444 ${u}%,#22c55e ${u}%,#22c55e 100%)!important`;
+}
+function quotaBarFillStyle(usedPct: number | null | undefined): string {
+  const u = Math.max(0, Math.min(100, Math.round(usedPct ?? 0)));
+  return `width:${u}%;background:transparent!important`;
+}
+
 function buildSidebarQuotaSummary(
   acc: AccountRecord,
   presence: { state: AccountPresenceState; label: string; resetText: string },
@@ -4597,7 +4611,7 @@ function buildSidebarQuotaSummary(
         : null;
     return {
       tone,
-      barPct: pct,
+      barPct: pct !== null ? 100 - pct : null,
       wideText: parsedMain,
       narrowText: parsedMain,
       resetText,
@@ -4627,7 +4641,7 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
   if (!summary) return "";
   const barHtml =
     summary.barPct !== null
-      ? `<span class="wx-quota-bar ${summary.tone}"><i style="--used:${summary.barPct}%;width:${summary.barPct}%"></i></span>`
+      ? `<span class="wx-quota-bar ${summary.tone}" style="${quotaBarTrackStyle(summary.barPct)}"><i style="${quotaBarFillStyle(summary.barPct)}"></i></span>`
       : "";
   const resetHtml = summary.resetText
     ? `<span class="wx-quota-reset">${escapeHtml(summary.resetText)}</span>`
@@ -7738,7 +7752,7 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
           </div>
           <div class="pinfo-quota">
             <div class="pinfo-quota-head"><span>Quota</span><span>${used !== null ? `<span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : "—"}</span></div>
-            <div class="pinfo-bar"><div class="pinfo-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="--used:${used ?? 0}%;width:${used ?? 0}%"></div></div>
+            <div class="pinfo-bar" style="${quotaBarTrackStyle(used)}"><div class="pinfo-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="${quotaBarFillStyle(used)}"></div></div>
           </div>
           <div class="pinfo-actions">
             <button class="pinfo-resume" data-paused-resume="${escapeHtml(acc.providerId)}|${escapeHtml(acc.uuid)}" type="button">▶ Resume account</button>
@@ -7795,7 +7809,7 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
         <span class="pdash-card-name"><b>${escapeHtml(localizeAccountAlias(a.alias))}</b>
         <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}</span></span>
       </div>
-      <div class="pdash-bar"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="--used:${used ?? 0}%;width:${used ?? 0}%"></div></div>
+      <div class="pdash-bar" style="${quotaBarTrackStyle(used)}"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="${quotaBarFillStyle(used)}"></div></div>
       <div class="pdash-acts">
         <button class="pdash-btn" data-provider-id="${escapeHtml(a.providerId)}" data-pause-uuid="${escapeHtml(a.uuid)}" data-pause-next="1" type="button" ${a.paused ? "disabled" : ""}>⏸ Pause</button>
         <button class="pdash-btn" data-provider-id="${escapeHtml(a.providerId)}" data-pause-uuid="${escapeHtml(a.uuid)}" data-pause-next="0" type="button" ${a.paused ? "" : "disabled"}>▶ Resume</button>
@@ -9274,7 +9288,7 @@ function renderQuotaDetailPanel(
       : null;
   const barHtml =
     clamped !== null
-      ? `<div class="quota-bar-track ${status}"><div class="quota-bar-fill ${status} ${clamped > 0 ? "has-fill" : ""}" style="--used:${clamped}%;width:${clamped}%"></div></div>`
+      ? `<div class="quota-bar-track ${status}" style="${quotaBarTrackStyle(clamped)}"><div class="quota-bar-fill ${status} ${clamped > 0 ? "has-fill" : ""}" style="${quotaBarFillStyle(clamped)}"></div></div>`
       : `<div class="quota-compact-spacer"></div>`;
 
   const rawReset = tBackend(detail.planSubtext ?? "");
@@ -12989,7 +13003,7 @@ function renderAccountRowHtml(
           : "account-sub";
       const barHtml =
         typeof acc.quotaPercent === "number"
-          ? `<span class="mini-quota-track"><span class="mini-quota-fill ${isEmpty ? "empty" : isLow ? "low" : ""}" style="width:${Math.max(0, Math.min(100, acc.quotaPercent))}%"></span></span>`
+          ? `<span class="mini-quota-track" style="${quotaBarTrackStyle(100 - Math.max(0, Math.min(100, acc.quotaPercent)))}"><span class="mini-quota-fill ${isEmpty ? "empty" : isLow ? "low" : ""}" style="${quotaBarFillStyle(100 - Math.max(0, Math.min(100, acc.quotaPercent)))}"></span></span>`
           : "";
       compactSubHtml = `<div class="${subClass}">${barHtml}<span class="quota-label-text">${escapeHtml(quotaLabel)}</span></div>`;
     }
@@ -13022,7 +13036,7 @@ function renderAccountRowHtml(
     !hasPageError &&
     acc.authState === "authenticated" &&
     acc.autoAlias &&
-    acc.alias === "已登录账号";
+    (acc.alias === "已登录账号" || acc.alias === "Signed-in account");
 
   const lightweightBadgeHtml =
     (acc.providerId === "hark" || acc.providerId === "muse") && acc.lightweightChat
