@@ -1,3 +1,4 @@
+- Version display fixed: the app version now shows correctly on the Home dashboard under "active now" and in Settings → About (previously stuck on "Version …").
 - Reply notifications now work for every provider (Muse, ChatGPT, Gemini, Claude and DeepSeek): the watcher is always on, so replies arriving by voice, from another device or in the background also trigger a system notification and sound, not only typed messages.
 - Premium glassy Home and provider dashboards with premium Total, Active, Paused and Need sign in stat cards.
 - Drag and drop accounts in the left list to set their serial order for every provider; dashboards show the same order.

@@ -5,6 +5,7 @@
   "windows": ["main", "manager"],
   "webviews": ["manager"],
   "permissions": [
+    "core:app:allow-version",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-manager-state",
