@@ -2091,6 +2091,73 @@ pub fn raise_desktop_webview_to_front(webview: &tauri::Webview) {
   let _ = webview;
 }
 
+/// Linux only: Tauri/wry packs `Window::add_child` webviews into the
+/// window's vertical GtkBox next to the manager webview. A GtkBox child
+/// ignores set_bounds, so the account page covered the whole window and
+/// hid the sidebar/account list. Reparent the manager into a GtkOverlay
+/// (once) and the account webview into a GtkFixed overlay surface, where
+/// wry does honour bounds, matching Windows/macOS positioning.
+#[cfg(target_os = "linux")]
+pub fn linux_overlay_child_webview(manager: &tauri::Webview, child: &tauri::Webview) {
+  use gtk::prelude::*;
+  use std::sync::{Arc, Mutex};
+
+  let slot: Arc<Mutex<Option<gtk::Widget>>> = Arc::new(Mutex::new(None));
+  let slot_cb = Arc::clone(&slot);
+  let _ = manager.with_webview(move |platform_wv| {
+    if let Ok(mut guard) = slot_cb.lock() {
+      *guard = Some(platform_wv.inner().clone().upcast::<gtk::Widget>());
+    }
+  });
+  let Some(manager_widget) = slot.lock().ok().and_then(|mut g| g.take()) else {
+    return;
+  };
+
+  let _ = child.with_webview(move |platform_wv| {
+    let child_widget = platform_wv.inner().clone().upcast::<gtk::Widget>();
+    let Some(parent) = manager_widget.parent() else {
+      return;
+    };
+    let existing_fixed = parent
+      .downcast_ref::<gtk::Overlay>()
+      .and_then(|overlay| {
+        overlay
+          .children()
+          .into_iter()
+          .find_map(|c| c.downcast::<gtk::Fixed>().ok())
+      });
+    let fixed = match existing_fixed {
+      Some(fixed) => fixed,
+      None => {
+        let Some(vbox) = parent.downcast_ref::<gtk::Box>() else {
+          return;
+        };
+        let overlay = gtk::Overlay::new();
+        let fixed = gtk::Fixed::new();
+        vbox.remove(&manager_widget);
+        overlay.add(&manager_widget);
+        overlay.add_overlay(&fixed);
+        vbox.pack_start(&overlay, true, true, 0);
+        overlay.show();
+        fixed.show();
+        manager_widget.show();
+        fixed
+      }
+    };
+    let fixed_widget = fixed.clone().upcast::<gtk::Widget>();
+    if child_widget.parent().as_ref() != Some(&fixed_widget) {
+      if let Some(old_parent) = child_widget
+        .parent()
+        .and_then(|p| p.downcast::<gtk::Container>().ok())
+      {
+        old_parent.remove(&child_widget);
+      }
+      fixed.put(&child_widget, 0, 0);
+    }
+    child_widget.hide();
+  });
+}
+
 #[cfg(target_os = "macos")]
 pub async fn is_macos_webview_loading(webview: &tauri::Webview) -> bool {
   let (tx, rx) = tokio::sync::oneshot::channel();

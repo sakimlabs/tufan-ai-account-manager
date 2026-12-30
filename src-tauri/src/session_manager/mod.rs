@@ -4437,8 +4437,8 @@ impl SessionManager {
               position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
               size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
             });
-            let _ = wv.show();
           }
+          let _ = wv.show();
         }
       } else if keep_group_offscreen_win {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
@@ -4452,8 +4452,8 @@ impl SessionManager {
               position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
               size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
             });
-            let _ = wv.show();
           }
+          let _ = wv.show();
         }
       } else if !keep_visible {
         if locked.take_reset_extra_zoom(&entry.webview_label, base_zoom) {
@@ -4515,8 +4515,10 @@ impl SessionManager {
               });
               #[cfg(target_os = "macos")]
               platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
-              let _ = acc_wv.show();
             }
+            // Unconditional: a hide that bypassed the bounds cache
+            // must not leave the committed account invisible.
+            let _ = acc_wv.show();
             platform::raise_desktop_webview_to_front(&acc_wv);
             Self::set_right_webview_input_frozen(&acc_wv, false);
           }
@@ -4546,9 +4548,10 @@ impl SessionManager {
                   size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
                 });
                 platform::apply_macos_webview_bottom_corners(&loading_wv, 19.0);
-                let _ = loading_wv.show();
                 platform::raise_desktop_webview_to_front(&mgr_wv);
               }
+              let _ = loading_wv.show();
+              platform::raise_desktop_webview_to_front(&mgr_wv);
             }
           }
         }
@@ -4571,8 +4574,8 @@ impl SessionManager {
             });
             #[cfg(target_os = "macos")]
             platform::apply_macos_webview_bottom_corners(&wv, 14.0);
-            let _ = wv.show();
           }
+          let _ = wv.show();
           platform::raise_desktop_webview_to_front(&wv);
           Self::set_right_webview_input_frozen(&wv, false);
         }
