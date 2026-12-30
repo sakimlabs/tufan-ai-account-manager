@@ -4431,8 +4431,8 @@ impl SessionManager {
       if keep_group_behind {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
         let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
-        if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
-          if let Some(wv) = app.get_webview(&entry.webview_label) {
+        if let Some(wv) = app.get_webview(&entry.webview_label) {
+          if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
             let _ = wv.set_bounds(tauri::Rect {
               position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
               size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
@@ -4446,8 +4446,8 @@ impl SessionManager {
         let park_w = right_phys.max(800);
         let park_h = wv_height_phys.max(600);
         let rect = (offscreen_x, top_phys as i32, park_w, park_h);
-        if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
-          if let Some(wv) = app.get_webview(&entry.webview_label) {
+        if let Some(wv) = app.get_webview(&entry.webview_label) {
+          if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
             let _ = wv.set_bounds(tauri::Rect {
               position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
               size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
@@ -4541,14 +4541,13 @@ impl SessionManager {
               }
             }
             let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
-            if locked.should_apply_webview_bounds(&loading_label, rect) {
-              if let Some(loading_wv) = app.get_webview(&loading_label) {
+            if let Some(loading_wv) = app.get_webview(&loading_label) {
+              if locked.should_apply_webview_bounds(&loading_label, rect) {
                 let _ = loading_wv.set_bounds(tauri::Rect {
                   position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
                   size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
                 });
                 platform::apply_macos_webview_bottom_corners(&loading_wv, 19.0);
-                platform::raise_desktop_webview_to_front(&mgr_wv);
               }
               let _ = loading_wv.show();
               platform::raise_desktop_webview_to_front(&mgr_wv);

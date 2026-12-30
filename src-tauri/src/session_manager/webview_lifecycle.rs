@@ -2735,9 +2735,7 @@ impl SessionManager {
     // window. Move it onto a GtkOverlay/GtkFixed surface over the
     // manager UI so bounds apply like on Windows/macOS.
     #[cfg(target_os = "linux")]
-    if let Some(manager_wv) = app.get_webview("manager") {
-      platform::linux_overlay_child_webview(&manager_wv, &webview);
-    }
+    platform::linux_overlay_child_webview(&webview);
 
     let (effective_zoom, keep_behind, keep_offscreen_win) = {
       let locked = self.inner.lock().await;
