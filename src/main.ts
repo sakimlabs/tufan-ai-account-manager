@@ -18151,10 +18151,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (wasDashboardOpen && !providerDashboardId) dashboardOpen = true;
       return;
     }
-    if (wasDashboardOpen) {
-      // Paint the account stage, then un-hide the native webview over it.
+    {
+      // Paint the account stage, then un-hide the native webview over
+      // it. Force the sync: the deduped/async overlay state can desync
+      // from the backend and leave a blank stage with no recovery.
       render();
+      lastSyncedDesktopOverlayActive = true;
       syncDesktopOverlayActive();
+      syncDesktopLeftPaneWidthToBackend(true);
     }
     clearUnreadForTarget(unreadKeyForAccount(targetPid, uuid));
     touchChatActivity(
@@ -18649,6 +18653,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         !listWasCollapsed &&
         !targetSwitch
       ) {
+        if (isDesktop) syncDesktopOverlayActive();
         return;
       }
       saveScrollPosition();

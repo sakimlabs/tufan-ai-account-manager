@@ -4431,14 +4431,14 @@ impl SessionManager {
       if keep_group_behind {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
         let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
-        if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
-          if let Some(wv) = app.get_webview(&entry.webview_label) {
+        if let Some(wv) = app.get_webview(&entry.webview_label) {
+          if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
             let _ = wv.set_bounds(tauri::Rect {
               position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
               size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
             });
-            let _ = wv.show();
           }
+          let _ = wv.show();
         }
       } else if keep_group_offscreen_win {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
@@ -4446,14 +4446,14 @@ impl SessionManager {
         let park_w = right_phys.max(800);
         let park_h = wv_height_phys.max(600);
         let rect = (offscreen_x, top_phys as i32, park_w, park_h);
-        if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
-          if let Some(wv) = app.get_webview(&entry.webview_label) {
+        if let Some(wv) = app.get_webview(&entry.webview_label) {
+          if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
             let _ = wv.set_bounds(tauri::Rect {
               position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
               size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
             });
-            let _ = wv.show();
           }
+          let _ = wv.show();
         }
       } else if !keep_visible {
         if locked.take_reset_extra_zoom(&entry.webview_label, base_zoom) {
@@ -4515,8 +4515,15 @@ impl SessionManager {
               });
               #[cfg(target_os = "macos")]
               platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
-              let _ = acc_wv.show();
             }
+            // Linux: wry set_bounds cannot position the overlay
+            // child, so place it explicitly, unconditionally (the
+            // bounds cache must not skip a re-place after a GTK
+            // relayout or a hide/show cycle).
+            platform::linux_place_webview(&acc_wv, rect.0, rect.1, rect.2, rect.3);
+            // Unconditional: a hide that bypassed the bounds cache
+            // must not leave the committed account invisible.
+            let _ = acc_wv.show();
             platform::raise_desktop_webview_to_front(&acc_wv);
             Self::set_right_webview_input_frozen(&acc_wv, false);
           }
@@ -4539,16 +4546,16 @@ impl SessionManager {
               }
             }
             let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
-            if locked.should_apply_webview_bounds(&loading_label, rect) {
-              if let Some(loading_wv) = app.get_webview(&loading_label) {
+            if let Some(loading_wv) = app.get_webview(&loading_label) {
+              if locked.should_apply_webview_bounds(&loading_label, rect) {
                 let _ = loading_wv.set_bounds(tauri::Rect {
                   position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
                   size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
                 });
                 platform::apply_macos_webview_bottom_corners(&loading_wv, 19.0);
-                let _ = loading_wv.show();
-                platform::raise_desktop_webview_to_front(&mgr_wv);
               }
+              let _ = loading_wv.show();
+              platform::raise_desktop_webview_to_front(&mgr_wv);
             }
           }
         }
@@ -4571,8 +4578,9 @@ impl SessionManager {
             });
             #[cfg(target_os = "macos")]
             platform::apply_macos_webview_bottom_corners(&wv, 14.0);
-            let _ = wv.show();
           }
+          platform::linux_place_webview(&wv, rect.0, rect.1, rect.2, rect.3);
+          let _ = wv.show();
           platform::raise_desktop_webview_to_front(&wv);
           Self::set_right_webview_input_frozen(&wv, false);
         }

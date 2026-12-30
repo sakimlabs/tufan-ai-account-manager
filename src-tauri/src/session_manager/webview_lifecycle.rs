@@ -130,9 +130,9 @@ impl SessionManager {
     active: bool,
   ) -> Result<(), String> {
     let mut locked = self.inner.lock().await;
-    if locked.modal_active == active {
-      return Ok(());
-    }
+    // Always re-apply layout, even when the flag is unchanged: the
+    // frontend overlay sync is deduped and async, so a desync here
+    // left the account webview hidden behind a blank stage forever.
     locked.modal_active = active;
     #[cfg(desktop)]
     Self::apply_desktop_layout_locked(app, &locked);
@@ -374,9 +374,7 @@ impl SessionManager {
       locked.desktop_css_zoom_y = zy;
     }
 
-    if !changed {
-      return Ok(());
-    }
+    let _ = changed;
     #[cfg(desktop)]
     Self::apply_desktop_layout_locked(app, &locked);
     #[cfg(not(desktop))]
@@ -953,6 +951,7 @@ impl SessionManager {
         if let Some(slot) = &locked.active_slot {
           if slot.committed && slot.account_key == key && !is_cold_start {
             #[cfg(desktop)]
+            Self::apply_desktop_layout_locked(app, &locked);
             return Ok(Self::snapshot_from_locked(&locked));
           }
         }
@@ -2730,6 +2729,13 @@ impl SessionManager {
     #[cfg(not(windows))]
     let webview = main_win.add_child(build(), init_pos, init_size)
       .map_err(|error| format!("创建独立账号视图失败: {error}"))?;
+
+    // Linux: Tauri packs child webviews into the window GtkBox, where
+    // set_bounds is a no-op and the page covers/squeezes the whole
+    // window. Move it into the GtkOverlay over the manager UI; the
+    // layout pass places it over the stage (linux_place_webview).
+    #[cfg(target_os = "linux")]
+    platform::linux_overlay_child_webview(&webview);
 
     let (effective_zoom, keep_behind, keep_offscreen_win) = {
       let locked = self.inner.lock().await;
