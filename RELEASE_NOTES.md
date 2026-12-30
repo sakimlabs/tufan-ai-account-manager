@@ -1,3 +1,4 @@
+- Fixed Linux app not responding to clicks (only minimize/maximize/close worked) after installing v1.2.6: the account webview layer covered the whole window and intercepted every click. The manager UI and account pages now sit side by side in one surface, so the sidebar, account list and settings are clickable again.
 - Fixed blank account page on Windows (account webview could stay hidden behind the stage) and Linux account page covering the whole window/sidebar (native webview now positioned over the stage area only).
 - Fixed a Chinese placeholder name ("Account waiting to sign in") that could appear for newly added accounts; the whole interface is English-only and existing placeholder names are migrated automatically.
 - Quota bars are now proportional everywhere (provider dashboard, paused account panel and account list): the used portion shows orange/red and the remaining portion green, matching the Used % / % left text.

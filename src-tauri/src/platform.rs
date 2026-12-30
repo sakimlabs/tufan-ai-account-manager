@@ -2094,17 +2094,26 @@ pub fn raise_desktop_webview_to_front(webview: &tauri::Webview) {
 /// Linux only: Tauri/wry packs `Window::add_child` webviews into the
 /// window's vertical GtkBox next to the manager webview. A GtkBox child
 /// ignores set_bounds, so the account page covered the whole window and
-/// hid the sidebar/account list. Reparent the manager into a GtkOverlay
-/// (once) and the account webview into a GtkFixed overlay surface, where
-/// wry does honour bounds, matching Windows/macOS positioning.
+/// hid the sidebar/account list.
+///
+/// The manager and every account webview therefore live as siblings in
+/// one GtkFixed that fills the window: the manager at 0,0 full-size
+/// (the layout pass re-applies its bounds on resize), each account
+/// webview at its stage bounds on top of it. GtkFixed is where wry
+/// honours set_bounds, matching Windows/macOS positioning.
+///
+/// Do NOT put the GtkFixed in a GtkOverlay over the manager instead:
+/// an overlay child is allocated the whole window and intercepts every
+/// pointer event, so the entire manager UI stops receiving clicks
+/// (only the native titlebar buttons keep working).
 #[cfg(target_os = "linux")]
-pub fn linux_overlay_child_webview(child: &tauri::Webview) {
+pub fn linux_fixed_child_webview(child: &tauri::Webview) {
   use gtk::prelude::*;
 
   // Everything happens inside the child's with_webview closure: GTK
   // widgets are not Send, so the manager widget cannot be captured
   // into the closure. It does not need to be — the manager is the
-  // first sibling packed into the same GtkBox, and once the overlay
+  // first sibling packed into the same GtkBox, and once the GtkFixed
   // exists it is found among the box children instead.
   let _ = child.with_webview(move |platform_wv| {
     let child_widget = platform_wv.inner().clone().upcast::<gtk::Widget>();
@@ -2118,14 +2127,10 @@ pub fn linux_overlay_child_webview(child: &tauri::Webview) {
     let Some(vbox) = parent.downcast_ref::<gtk::Box>() else {
       return;
     };
-    let existing_fixed = vbox.children().into_iter().find_map(|c| {
-      c.downcast::<gtk::Overlay>().ok().and_then(|overlay| {
-        overlay
-          .children()
-          .into_iter()
-          .find_map(|c| c.downcast::<gtk::Fixed>().ok())
-      })
-    });
+    let existing_fixed = vbox
+      .children()
+      .into_iter()
+      .find_map(|c| c.downcast::<gtk::Fixed>().ok());
     let fixed = match existing_fixed {
       Some(fixed) => fixed,
       None => {
@@ -2138,13 +2143,17 @@ pub fn linux_overlay_child_webview(child: &tauri::Webview) {
         else {
           return;
         };
-        let overlay = gtk::Overlay::new();
+        // The account child has already squeezed the manager inside
+        // the GtkBox, so size the manager from the box (the full
+        // window content area), not from its current allocation.
+        let box_alloc = vbox.allocation();
         let fixed = gtk::Fixed::new();
         vbox.remove(&manager_widget);
-        overlay.add(&manager_widget);
-        overlay.add_overlay(&fixed);
-        vbox.pack_start(&overlay, true, true, 0);
-        overlay.show();
+        fixed.put(&manager_widget, 0, 0);
+        if box_alloc.width() > 1 && box_alloc.height() > 1 {
+          manager_widget.set_size_request(box_alloc.width(), box_alloc.height());
+        }
+        vbox.pack_start(&fixed, true, true, 0);
         fixed.show();
         manager_widget.show();
         fixed
@@ -2156,8 +2165,11 @@ pub fn linux_overlay_child_webview(child: &tauri::Webview) {
     {
       old_parent.remove(&child_widget);
     }
+    // Put after the manager so the account page stacks above it;
+    // hidden until the layout pass shows it at its stage bounds.
     fixed.put(&child_widget, 0, 0);
     child_widget.hide();
+    fixed.queue_resize();
   });
 }
 

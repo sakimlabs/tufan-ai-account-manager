@@ -2732,10 +2732,10 @@ impl SessionManager {
 
     // Linux: Tauri packs child webviews into the window GtkBox, where
     // set_bounds is a no-op and the page covers/squeezes the whole
-    // window. Move it onto a GtkOverlay/GtkFixed surface over the
+    // window. Move it into the shared GtkFixed next to the
     // manager UI so bounds apply like on Windows/macOS.
     #[cfg(target_os = "linux")]
-    platform::linux_overlay_child_webview(&webview);
+    platform::linux_fixed_child_webview(&webview);
 
     let (effective_zoom, keep_behind, keep_offscreen_win) = {
       let locked = self.inner.lock().await;
