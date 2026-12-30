@@ -4516,6 +4516,11 @@ impl SessionManager {
               #[cfg(target_os = "macos")]
               platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
             }
+            // Linux: wry set_bounds cannot position the overlay
+            // child, so place it explicitly, unconditionally (the
+            // bounds cache must not skip a re-place after a GTK
+            // relayout or a hide/show cycle).
+            platform::linux_place_webview(&acc_wv, rect.0, rect.1, rect.2, rect.3);
             // Unconditional: a hide that bypassed the bounds cache
             // must not leave the committed account invisible.
             let _ = acc_wv.show();
@@ -4574,6 +4579,7 @@ impl SessionManager {
             #[cfg(target_os = "macos")]
             platform::apply_macos_webview_bottom_corners(&wv, 14.0);
           }
+          platform::linux_place_webview(&wv, rect.0, rect.1, rect.2, rect.3);
           let _ = wv.show();
           platform::raise_desktop_webview_to_front(&wv);
           Self::set_right_webview_input_frozen(&wv, false);
