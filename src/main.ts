@@ -7339,12 +7339,12 @@ function renderDesktopMiddleColumn(state: ManagerSnapshot, provider: ProviderInf
     extTab && extCtx
       ? t(extTab.searchPlaceholder(extCtx))
       : desktopTab === "chats"
-        ? t("搜索会话、AI 或群聊...")
+        ? "Search accounts…"
         : desktopTab === "contacts"
-          ? t("搜索平台、账号、分组...")
+          ? "Search accounts, groups…"
           : desktopTab === "notes"
             ? t("搜索笔记标题、正文或标签...")
-            : t("搜索会话、AI 或群聊...");
+            : "Search accounts…";
 
   let plusTitle = t("快速新建");
   let desktopGroupBtnScope = "all";
@@ -7822,7 +7822,11 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
     <div class="pdash-hero">
       <span class="pdash-tile">${renderProviderLogo(prov, "pdash-logo")}</span>
       <span class="pdash-hero-text"><h1>${escapeHtml(name)} Dashboard</h1><span>Only ${escapeHtml(name)} accounts · scroll for all</span></span>
-      <button class="btn primary pdash-add" data-dashboard-add="${escapeHtml(prov.id)}" type="button">＋ Add account</button>
+      <span class="pdash-bulk-ops">
+        <button class="btn" data-bulk-pause-provider="${escapeHtml(prov.id)}" type="button" ${accs.length === paused ? "disabled" : ""}>⏸ Pause all</button>
+        <button class="btn" data-bulk-resume-provider="${escapeHtml(prov.id)}" type="button" ${paused === 0 ? "disabled" : ""}>▶ Resume all</button>
+        <button class="btn primary pdash-add" data-dashboard-add="${escapeHtml(prov.id)}" type="button">＋ Add account</button>
+      </span>
     </div>
     <div class="dash-stats">
       <div class="dash-stat"><span class="dash-stat-num">${accs.length}</span><span class="dash-stat-label">👥 Total accounts</span></div>
@@ -7832,6 +7836,33 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
     </div>
     <div class="pdash-list">${cards}</div>
   </div></main>`;
+}
+
+// Auto-backup reminder: shown when the last successful backup export is
+// 7+ days old (or never recorded) and accounts exist. Dismissing snoozes
+// it for another 7 days. Creating a backup records the time (see export).
+function backupReminderHtml(state: ManagerSnapshot): string {
+  if (state.accounts.length === 0) return "";
+  const WEEK = 7 * 24 * 60 * 60 * 1000;
+  let last = 0;
+  let dismissed = 0;
+  try {
+    last = Number(localStorage.getItem("maam.lastBackupAtMs") || 0);
+    dismissed = Number(localStorage.getItem("maam.backupReminderDismissedAtMs") || 0);
+  } catch {}
+  const now = Date.now();
+  if (last > 0 && now - last < WEEK) return "";
+  if (dismissed > 0 && now - dismissed < WEEK) return "";
+  const msg = last > 0
+    ? `Your last backup was ${Math.floor((now - last) / 86400000)} days ago. Create a fresh backup so your accounts stay safe.`
+    : "No backup recorded yet. Create an encrypted backup so your accounts can be restored after a reinstall.";
+  return `<div class="backup-reminder" role="status">
+    <span class="backup-reminder-text">💾 ${msg}</span>
+    <span class="backup-reminder-ops">
+      <button class="btn primary" data-dashboard-action="backup" type="button">Create backup</button>
+      <button class="btn" id="backup-reminder-dismiss" type="button">Remind me later</button>
+    </span>
+  </div>`;
 }
 
 function renderDashboard(state: ManagerSnapshot): string {
@@ -7919,6 +7950,7 @@ function renderDashboard(state: ManagerSnapshot): string {
           <div class="dash-stat"><span class="dash-stat-num">${pausedCount}</span><span class="dash-stat-label">⏸ Paused accounts</span></div>
           <div class="dash-stat warn"><span class="dash-stat-num">${loggedOut}</span><span class="dash-stat-label">⚠ Need sign in</span></div>
         </div>
+        ${backupReminderHtml(state)}
         ${attn}
         <div class="dash-actions">
           <button class="btn primary" data-dashboard-action="add" type="button">＋ Add account</button>
@@ -10657,7 +10689,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       { label: t("30 分钟"), val: 30 },
       { label: t("仅手动"), val: 0 },
     ];
+    const maxWarmCurrent = modal.maxWarmDesktopViews;
     const maxWarmPresets = [
+      { label: "Low memory · 1", val: 1 },
+      { label: "Low memory · 2", val: 2 },
+      { label: "Low memory · 3", val: 3 },
       { label: t("4 省内存"), val: 4 },
       { label: t("10 均衡"), val: 10 },
       { label: t("16 高保活"), val: 16 },
@@ -10854,12 +10890,12 @@ ${!isMobile ? `
         <div class="setting-field-head">
           <label class="modal-desc" for="modal-max-warm-input">${tHtml("后台保活窗口上限")}</label>
         </div>
-        <input id="modal-max-warm-input" class="modal-input" type="number" min="2" max="24" step="1" value="${escapeHtml(String(modal.maxWarmDesktopViews))}" ${saving ? "disabled" : ""} />
+        <input id="modal-max-warm-input" class="modal-input" type="number" min="1" max="24" step="1" value="${escapeHtml(String(modal.maxWarmDesktopViews))}" ${saving ? "disabled" : ""} />
         <div class="preset-chips">
           ${maxWarmPresets
             .map(
               (p) =>
-                `<button class="preset-chip" data-max-warm-preset="${p.val}" type="button" ${saving ? "disabled" : ""}>${escapeHtml(p.label)}</button>`
+                `<button class="preset-chip ${maxWarmCurrent === p.val ? "active" : ""}" data-max-warm-preset="${p.val}" type="button" ${saving ? "disabled" : ""}>${escapeHtml(p.label)}</button>`
             )
             .join("")}
         </div>
@@ -18820,11 +18856,46 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void batchSetPaused(false);
   });
 
+  // Bulk Pause/Resume for every account of one provider (provider dashboard).
+  const bulkProviderSetPaused = async (providerId: string, paused: boolean) => {
+    const accountKeys = state.accounts
+      .filter((a) => a.providerId === providerId && Boolean(a.paused) !== paused)
+      .map((a) => ({ providerId: a.providerId, uuid: a.uuid }));
+    if (accountKeys.length === 0) return;
+    const activeWasPaused =
+      paused &&
+      state.activeAccount?.providerId === providerId &&
+      accountKeys.some((k) => k.uuid === state.activeAccount?.uuid);
+    const ok = await callCommand("batch_set_account_paused", { accountKeys, paused });
+    if (!ok) return;
+    if (activeWasPaused) syncDesktopOverlayActive();
+    rerenderPreservingScroll();
+  };
+  document.querySelectorAll<HTMLElement>("[data-bulk-pause-provider]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      void bulkProviderSetPaused(btn.dataset.bulkPauseProvider ?? "", true);
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-bulk-resume-provider]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      void bulkProviderSetPaused(btn.dataset.bulkResumeProvider ?? "", false);
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-dashboard-add]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const pid = btn.dataset.dashboardAdd as ProviderId | undefined;
       if (pid) void openAddModalForProvider(pid);
     });
+  });
+
+  document.querySelector("#backup-reminder-dismiss")?.addEventListener("click", () => {
+    try {
+      localStorage.setItem("maam.backupReminderDismissedAtMs", String(Date.now()));
+    } catch {}
+    rerenderPreservingScroll();
   });
 
   document.querySelectorAll<HTMLElement>("[data-dashboard-action]").forEach((btn) => {
@@ -21634,13 +21705,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       isolateSameProxyKeepAlive: Boolean(state.settings.isolateSameProxyKeepAlive),
       sharedIpWarningEnabled: state.settings.sharedIpWarningEnabled ?? true,
       maxWarmDesktopViews: Math.max(
-        2,
+        1,
         Math.min(
           24,
-          state.settings.maxWarmDesktopViews ?? (state.platform === "windows" ? 4 : 10)
+          state.settings.maxWarmDesktopViews ??
+            (state.platform === "windows" ? 4 : state.platform === "linux" ? 3 : 10)
         )
       ),
-      idleReclaimMins: Math.max(0, Math.min(180, state.settings.idleReclaimMins ?? 30)),
+      idleReclaimMins: Math.max(
+        0,
+        Math.min(180, state.settings.idleReclaimMins ?? (state.platform === "linux" ? 15 : 30))
+      ),
       silentSyncIntervalMins: state.settings.silentSyncIntervalMins ?? 15,
       enableProtocolTransport: state.settings.enableProtocolTransport ?? true,
       museVideoAutoSwitchEnabled: Boolean(state.settings.museVideoAutoSwitchEnabled),
@@ -23182,6 +23257,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal === cur) {
         cur.fileExportResult = res;
       }
+      try {
+        localStorage.setItem("maam.lastBackupAtMs", String(Date.now()));
+        localStorage.removeItem("maam.backupReminderDismissedAtMs");
+      } catch {}
     } catch (err) {
       if (modal === cur) cur.error = String(err);
     } finally {
@@ -25514,7 +25593,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (modal.kind === "settings") {
       const parsed = Number.parseInt((ev.currentTarget as HTMLInputElement).value, 10);
       modal.maxWarmDesktopViews = Number.isFinite(parsed)
-        ? Math.min(24, Math.max(2, parsed))
+        ? Math.min(24, Math.max(1, parsed))
         : 10;
     }
   });
@@ -25524,7 +25603,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal.kind !== "settings" || modal.saving) return;
       const parsed = Number.parseInt(btn.dataset.maxWarmPreset ?? "10", 10);
       modal.maxWarmDesktopViews = Number.isFinite(parsed)
-        ? Math.min(24, Math.max(2, parsed))
+        ? Math.min(24, Math.max(1, parsed))
         : 10;
       const input = document.querySelector<HTMLInputElement>("#modal-max-warm-input");
       if (input) input.value = String(modal.maxWarmDesktopViews);
