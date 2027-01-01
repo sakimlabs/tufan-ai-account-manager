@@ -885,6 +885,8 @@ type ModalMode =
       fileImportFileName?: string;
       fileImportPassDraft: string;
       fileImportBusy?: boolean;
+      fileVerifyBusy?: boolean;
+      fileVerifyResult?: import("./types").VerifySyncBundleResponse | null;
       importSummary?: SyncImportSummary | null;
       copyHint?: string;
       error?: string;
@@ -2746,7 +2748,7 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
         issueText: t("额度耗尽{0}", presence.resetText ? ` (${presence.resetText})` : ""),
         replacement: findBestAvailableAccount(state, acc.providerId, acc.uuid),
       });
-    } else if (cookieInfo && (cookieInfo.tone === "expired" || cookieInfo.tone === "critical")) {
+    } else if (cookieInfo && (cookieInfo.tone === "expired" || cookieInfo.tone === "critical" || cookieInfo.tone === "warn")) {
       items.push({
         acc,
         providerName: localizeProviderShortName(prov),
@@ -7703,6 +7705,49 @@ function renderDesktopLeftStageSplitBtn(): string {
 }
 
 
+// Parse a reset date out of the quota subtext ("Resets 1/5", ISO date,
+// "2027-01-05", Chinese reset text) and show a live countdown.
+function quotaResetCountdown(acc: AccountRecord): string {
+  const raw = [acc.quotaDetail?.planSubtext, acc.quotaDetail?.extraSubtext]
+    .filter(Boolean)
+    .join(" ");
+  if (!raw) return "";
+  const now = new Date();
+  let target: Date | null = null;
+  const iso = raw.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const md = raw.match(/(?:Resets?|重置|将在)\D{0,6}(\d{1,2})\/(\d{1,2})/i);
+  if (iso) {
+    target = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  } else if (md) {
+    target = new Date(now.getFullYear(), Number(md[1]) - 1, Number(md[2]));
+    if (target.getTime() < now.getTime() - 86400000) {
+      target = new Date(now.getFullYear() + 1, Number(md[1]) - 1, Number(md[2]));
+    }
+  }
+  if (!target || Number.isNaN(target.getTime())) return "";
+  const diffMs = target.getTime() - now.getTime();
+  if (diffMs <= 0) return "Reset due";
+  const days = Math.floor(diffMs / 86400000);
+  const hours = Math.floor((diffMs % 86400000) / 3600000);
+  if (days >= 1) return `Resets in ${days}d${hours ? ` ${hours}h` : ""}`;
+  if (hours >= 1) return `Resets in ${hours}h`;
+  return "Resets in under 1h";
+}
+
+// Session expiry warning text when the login cookie expires within 7 days.
+function sessionExpiryWarning(acc: AccountRecord): string {
+  if (acc.paused || acc.authState !== "authenticated") return "";
+  if (typeof acc.cookieExpiresAtMs !== "number") return "";
+  const diffMs = acc.cookieExpiresAtMs - Date.now();
+  if (diffMs > 7 * 86400000) return "";
+  if (diffMs <= 0) return "⚠ Session expired — sign in again";
+  const days = Math.floor(diffMs / 86400000);
+  const hours = Math.floor((diffMs % 86400000) / 3600000);
+  return days >= 1
+    ? `⚠ Session expires in ${days}d`
+    : `⚠ Session expires in ${Math.max(1, hours)}h`;
+}
+
 function renderPausedAccountInfo(state: ManagerSnapshot): string {
   const acc = pausedInfoKey
     ? state.accounts.find(
@@ -7748,7 +7793,7 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
             ${cell("Free token left", left !== null ? `${left}%` : "—")}
             ${cell("Used", used !== null ? `${used}%` : "—")}
             ${ipRisk ? cell("IP", `${ipRisk.count} same IP`) : ""}
-            ${reset ? cell("Weekly limit reset", escapeHtml(reset)) : ""}
+            ${reset ? cell("Quota reset", escapeHtml(quotaResetCountdown(acc) || reset)) : ""}
           </div>
           <div class="pinfo-quota">
             <div class="pinfo-quota-head"><span>Quota</span><span>${used !== null ? `<span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : "—"}</span></div>
@@ -7799,7 +7844,8 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
       : typeof a.quotaDetail?.planUsedPercent === "number" ? Math.max(0, Math.min(100, 100 - Math.round(a.quotaDetail.planUsedPercent))) : null;
     const used = typeof a.quotaDetail?.planUsedPercent === "number" ? Math.max(0, Math.min(100, Math.round(a.quotaDetail.planUsedPercent)))
       : left !== null ? 100 - left : null;
-    const reset = a.quotaDetail?.planSubtext ? tBackend(a.quotaDetail.planSubtext) : "";
+    const reset = quotaResetCountdown(a) || (a.quotaDetail?.planSubtext ? tBackend(a.quotaDetail.planSubtext) : "");
+    const expiryWarn = sessionExpiryWarning(a);
     const av = resolveAccountAvatarUrl(a);
     const key = `${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}`;
     const openAttr = a.paused ? `data-paused-info="${key}"` : `data-dash-open="${key}"`;
@@ -7807,7 +7853,7 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
       <div class="pdash-card-top">
         <span class="pdash-avatar">${av ? `<img src="${escapeHtml(av)}" alt="" data-avatar-fallback="${escapeHtml(computeAvatarText(a))}" />` : escapeHtml(computeAvatarText(a))}</span>
         <span class="pdash-card-name"><b>${escapeHtml(localizeAccountAlias(a.alias))}</b>
-        <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}</span></span>
+        <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}${expiryWarn ? ` · <span class="session-expiry-warn">${escapeHtml(expiryWarn)}</span>` : ""}</span></span>
       </div>
       <div class="pdash-bar" style="${quotaBarTrackStyle(used)}"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="${quotaBarFillStyle(used)}"></div></div>
       <div class="pdash-acts">
@@ -7888,11 +7934,16 @@ function renderDashboard(state: ManagerSnapshot): string {
     return p ? localizeProviderShortName(p) : pid;
   };
   const issues = state.accounts.filter((a) => !a.paused && a.authState === "logged_out");
-  const attn = issues.length
+  const expiring = state.accounts.filter((a) => sessionExpiryWarning(a));
+  const attn = issues.length || expiring.length
     ? `<div class="dash-attn"><h4>⚠ Needs attention — click to fix</h4>${issues
         .map((a) => `<button class="dash-issue" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button">
             <span><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))} · Need sign in</span>
             <span class="dash-go">Sign in →</span></button>`)
+        .join("")}${expiring
+        .map((a) => `<button class="dash-issue" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button">
+            <span><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))} · ${escapeHtml(sessionExpiryWarning(a))}</span>
+            <span class="dash-go">Open →</span></button>`)
         .join("")}</div>`
     : "";
   const cards = providers
@@ -10538,7 +10589,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         modal.cloudConfigImportBusy ||
         modal.resetE2eeBusy ||
         modal.fileExportBusy ||
-        modal.fileImportBusy
+        modal.fileImportBusy ||
+        modal.fileVerifyBusy
     );
     const exportRes = modal.fileExportResult;
     const summary = modal.importSummary;
@@ -10638,7 +10690,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="sync-inline-row">
               <input id="sync-file-import-pass" class="modal-input" type="password" maxlength="128" placeholder="${tHtml("输入备份时的解密口令")}" value="${escapeHtml(modal.fileImportPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
               <button id="sync-file-import-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.fileImportBusy ? "Restoring..." : "Restore backup"}</button>
+              <button id="sync-file-verify-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.fileVerifyBusy ? "Verifying..." : "Verify backup"}</button>
             </div>
+            <div class="modal-hint">Verify checks the file and passphrase and shows what is inside, without restoring or changing anything.</div>
+            ${modal.fileVerifyResult ? `<div class="sync-summary-box">✅ Backup is valid: ${modal.fileVerifyResult.accountCount} account(s), ${modal.fileVerifyResult.cookieAccountCount} with login session (${modal.fileVerifyResult.cookieCount} session cookies), created ${escapeHtml(formatLocalDateTime(modal.fileVerifyResult.exportedAtMs))} on ${escapeHtml(modal.fileVerifyResult.sourcePlatform)}.</div>` : ""}
           </div>
         `;
     return `
@@ -10734,6 +10789,17 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <span class="sync-ops-row">
             <button id="settings-create-backup-btn" class="btn primary" type="button">Create backup</button>
             <button id="settings-restore-backup-btn" class="btn" type="button">Restore backup</button>
+          </span>
+        </div>
+      </div>
+      <div class="appearance-section">
+        <div class="appearance-row-head">
+          <div>
+            <div class="appearance-title">Diagnostics</div>
+            <div class="appearance-sub">Export a diagnostics file (app version, platform and recent log, secrets redacted) to attach to a bug report.</div>
+          </div>
+          <span class="sync-ops-row">
+            <button id="settings-export-diagnostics-btn" class="btn" type="button">Export diagnostics</button>
           </span>
         </div>
       </div>
@@ -23304,6 +23370,60 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     render();
   });
 
+  document.querySelector("#sync-file-verify-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.fileVerifyBusy) return;
+    if (!cur.fileImportJsonDraft.trim()) {
+      cur.error = "Choose a backup file first.";
+      render();
+      return;
+    }
+    if (cur.fileImportPassDraft.trim().length < 4) {
+      cur.error = "Enter the backup passphrase (at least 4 characters) used when creating this backup.";
+      render();
+      document.querySelector<HTMLInputElement>("#sync-file-import-pass")?.focus();
+      return;
+    }
+    cur.fileVerifyBusy = true;
+    cur.error = undefined;
+    cur.fileVerifyResult = null;
+    render();
+    try {
+      const res = await invoke<import("./types").VerifySyncBundleResponse>("verify_sync_bundle", {
+        bundleJson: cur.fileImportJsonDraft,
+        passphrase: cur.fileImportPassDraft,
+      });
+      if (modal === cur) cur.fileVerifyResult = res;
+    } catch (err) {
+      if (modal === cur) cur.error = String(err);
+    } finally {
+      if (modal === cur) {
+        cur.fileVerifyBusy = false;
+        render();
+      }
+    }
+  });
+
+  document.querySelector("#settings-export-diagnostics-btn")?.addEventListener("click", async () => {
+    try {
+      const text = await invoke<string>("export_diagnostics");
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tufan-ai-diagnostics-${Math.floor(Date.now() / 1000)}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      if (modal.kind === "settings") {
+        modal.error = String(err);
+        render();
+      }
+    }
+  });
+
   document.querySelector("#sync-file-import-btn")?.addEventListener("click", async () => {
     const cur = modal;
     if (cur.kind !== "sync" || cur.fileImportBusy) return;
@@ -25607,6 +25727,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         : 10;
       const input = document.querySelector<HTMLInputElement>("#modal-max-warm-input");
       if (input) input.value = String(modal.maxWarmDesktopViews);
+      document.querySelectorAll<HTMLElement>("[data-max-warm-preset]").forEach((chip) => {
+        chip.classList.toggle("active", Number(chip.dataset.maxWarmPreset) === (modal.kind === "settings" ? modal.maxWarmDesktopViews : -1));
+      });
     });
   });
 

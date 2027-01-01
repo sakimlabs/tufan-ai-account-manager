@@ -149,6 +149,8 @@ const APP_COMMANDS: &[&str] = &[
   "pick_backup_save_path",
   "pick_backup_file",
   "import_sync_bundle",
+  "verify_sync_bundle",
+  "export_diagnostics",
   "start_lan_sync_share",
   "start_relay_sync_share",
   "stop_lan_sync_share",

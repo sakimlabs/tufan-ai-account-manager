@@ -19805,3 +19805,7 @@ img,svg,video{max-width:100%}
 .backup-reminder-text{flex:1 1 240px;min-width:0;font-size:13px;line-height:1.45}
 .backup-reminder-ops{display:inline-flex;gap:8px;flex-wrap:wrap}
 :root[data-theme="light"] .backup-reminder{background:#fffbeb;border-color:#f59e0b;color:#78350f}
+
+/* v1.3.0 session expiry warning */
+.session-expiry-warn{color:#f59e0b;font-weight:600}
+:root[data-theme="light"] .session-expiry-warn{color:#b45309}

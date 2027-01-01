@@ -901,6 +901,16 @@ export interface DownloadNoticeEvent {
   error?: string | null;
 }
 
+export interface VerifySyncBundleResponse {
+  accountCount: number;
+  cookieAccountCount: number;
+  cookieCount: number;
+  exportedAtMs: number;
+  sourcePlatform: string;
+  groupChatCount: number;
+  noteCount: number;
+}
+
 export interface ExportSyncBundleResponse {
   filename: string;
   savedPath: string | null;

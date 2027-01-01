@@ -1,3 +1,7 @@
+- Quota reset countdown: provider dashboard and paused account panel now show "Resets in Xd Yh" when the reset date is known.
+- Backup verify: in Backup & Restore, verify a .maam file and passphrase and see how many accounts and login sessions it contains, without restoring anything.
+- Diagnostics export: Settings now exports a diagnostics file (version, platform, recent log with secrets redacted) for bug reports.
+- Session expiry warning: accounts whose login session expires within 7 days are flagged on the Home dashboard and provider dashboard.
 - Fixed overlapping account-list layout on Linux: the collapse button no longer covers the search box, and account rows (Paused/same-IP badges, Pause/Edit buttons, quota text) no longer crowd or clip in a narrow list.
 - Low-memory mode: Settings now offers warm-account limits of 1, 2 or 3 for weaker PCs, with the current choice highlighted.
 - Account search is clearer ("Search accounts…") and bulk Pause all / Resume all buttons were added to each provider dashboard.

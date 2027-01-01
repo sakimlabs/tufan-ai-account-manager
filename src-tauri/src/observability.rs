@@ -611,6 +611,43 @@ pub fn os_info_label() -> String {
   format!("{} / {}", normalized_platform_name(), std::env::consts::ARCH)
 }
 
+/// Sanitized diagnostics report for bug reports: app/platform info plus the
+/// tail of the local diagnostic log. Secrets are redacted by the sanitizer.
+pub fn diagnostics_report() -> String {
+  let mut out = String::new();
+  out.push_str("Tufan AI Account Manager diagnostics\n");
+  out.push_str(&format!("Version: {}\n", env!("CARGO_PKG_VERSION")));
+  out.push_str(&format!("Platform: {}\n", os_info_label()));
+  out.push_str(&format!(
+    "Generated (UTC): {}\n\n",
+    format_utc_timestamp_ms(now_ms())
+  ));
+  let Some(st) = STATE.get() else {
+    out.push_str("No diagnostic log available yet.\n");
+    return out;
+  };
+  let mut log_text = String::new();
+  for name in [LOG_BACKUP_NAME, LOG_FILE_NAME] {
+    if let Ok(text) = fs::read_to_string(st.app_data_dir.join(name)) {
+      log_text.push_str(&text);
+    }
+  }
+  if log_text.trim().is_empty() {
+    out.push_str("Diagnostic log is empty.\n");
+    return out;
+  }
+  let lines: Vec<&str> = log_text.lines().collect();
+  let tail = if lines.len() > 400 {
+    &lines[lines.len() - 400..]
+  } else {
+    &lines[..]
+  };
+  out.push_str("--- diagnostic log (last 400 lines, secrets redacted) ---\n");
+  out.push_str(&sanitize_diagnostic_text(&tail.join("\n")));
+  out.push('\n');
+  out
+}
+
 pub async fn flush_telemetry_once(
   base_url: &str,
   locale: &str,

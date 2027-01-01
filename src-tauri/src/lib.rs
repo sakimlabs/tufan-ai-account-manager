@@ -2661,6 +2661,30 @@ async fn import_sync_bundle(
 }
 
 #[tauri::command]
+async fn verify_sync_bundle(
+  webview: tauri::Webview,
+  bundle_json: String,
+  passphrase: String,
+) -> Result<sync_bundle::VerifySyncBundleResponse, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can verify backups.".to_string());
+  }
+  tauri::async_runtime::spawn_blocking(move || {
+    sync_bundle::verify_sync_bundle(&bundle_json, &passphrase)
+  })
+  .await
+  .map_err(|e| format!("Backup verification failed: {e}"))?
+}
+
+#[tauri::command]
+fn export_diagnostics(webview: tauri::Webview) -> Result<String, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can export diagnostics.".to_string());
+  }
+  Ok(observability::diagnostics_report())
+}
+
+#[tauri::command]
 async fn start_lan_sync_share(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -4820,6 +4844,8 @@ pub fn run() {
       open_external_url,
       export_sync_bundle,
       import_sync_bundle,
+      verify_sync_bundle,
+      export_diagnostics,
       start_lan_sync_share,
       start_relay_sync_share,
       stop_lan_sync_share,

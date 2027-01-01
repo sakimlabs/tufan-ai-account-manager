@@ -183,6 +183,39 @@ pub struct ExportSyncBundleResponse {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VerifySyncBundleResponse {
+  pub account_count: usize,
+  pub cookie_account_count: usize,
+  pub cookie_count: usize,
+  pub exported_at_ms: u64,
+  pub source_platform: String,
+  pub group_chat_count: usize,
+  pub note_count: usize,
+}
+
+/// Decrypt a backup and report its contents without importing anything.
+pub fn verify_sync_bundle(
+  bundle_json: &str,
+  passphrase: &str,
+) -> Result<VerifySyncBundleResponse, String> {
+  let payload = decrypt_sync_bundle(bundle_json, passphrase)?;
+  Ok(VerifySyncBundleResponse {
+    account_count: payload.accounts.len(),
+    cookie_account_count: payload
+      .account_cookies
+      .values()
+      .filter(|cookies| !cookies.is_empty())
+      .count(),
+    cookie_count: payload.account_cookies.values().map(|c| c.len()).sum(),
+    exported_at_ms: payload.exported_at_ms,
+    source_platform: payload.source_platform.clone(),
+    group_chat_count: payload.group_chats.len(),
+    note_count: payload.notes.len(),
+  })
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncImportSummary {
   pub added_accounts: usize,
   pub updated_accounts: usize,
