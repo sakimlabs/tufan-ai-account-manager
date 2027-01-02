@@ -1,3 +1,7 @@
+## v1.3.2
+
+- Check for Updates now only checks: nothing downloads automatically. When a new version is available, click "Download update" to download and verify it, then "Install & Update" to install.
+
 ## v1.3.1
 
 - Account notes/tags: add a short note to any account from Edit account; it shows in the account list and on dashboards, and account search matches notes too.

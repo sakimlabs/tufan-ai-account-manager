@@ -10028,14 +10028,8 @@ async function runCheckForUpdates(silent: boolean): Promise<void> {
     if (res.forceUpdateRequired && modal.kind !== "update") {
       await setModal({ kind: "update" });
     }
-    if (!silent && res.hasUpdate && res.downloadUrl && updateState.downloadedVersion !== res.latestVersion) {
-      // Manual "Check for Updates": download + verify automatically; the
-      // user then clicks "Install & Update" to install the staged file.
-      updateState.checking = false;
-      rerenderPreservingScroll();
-      await runDownloadUpdate();
-      return;
-    }
+    // Check only: never auto-download. The user clicks "Download update"
+    // to download + verify, then "Install & Update" to install.
   } catch (err) {
     updateState.lastFailedAt = Date.now();
     if (!silent) {
@@ -10682,7 +10676,8 @@ function renderUpdateModal(): string {
     !updateState.error &&
     prog &&
     prog.stage !== "error" &&
-    (updateState.installing ||
+    (updateState.downloading ||
+      updateState.installing ||
       updateState.outcomeStatus === "restarting" ||
       prog.stage === "ready");
   if (showProgress) {
@@ -11062,6 +11057,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0;">
             <button id="settings-check-updates-btn" class="btn" type="button" ${updateState.checking || updateState.downloading || updateState.installing ? "disabled" : ""}>${updateState.checking ? "Checking..." : "Check for Updates"}</button>
+            ${updateState.result?.hasUpdate && updateState.result.downloadUrl && updateState.downloadedVersion !== updateState.result.latestVersion ? `<button id="settings-download-update-btn" class="btn primary" type="button" ${updateState.downloading || updateState.checking ? "disabled" : ""}>${updateState.downloading ? "Downloading..." : updateState.error ? "Retry download" : "Download update"}</button>` : ""}
             ${!updateState.error && updateState.result?.hasUpdate && updateState.downloadedVersion === updateState.result.latestVersion ? `<button id="settings-install-update-btn" class="btn primary" type="button" ${updateState.installing ? "disabled" : ""}>${updateState.installing ? "Installing..." : "Install &amp; Update"}</button>` : ""}
           </div>
         </div>
@@ -24744,6 +24740,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   document.querySelector("#update-install-btn")?.addEventListener("click", async () => {
+    // Not downloaded yet: this click only downloads + verifies.
+    // Already downloaded: this click installs.
+    if (updateState.downloadedVersion !== updateState.result?.latestVersion) {
+      await runDownloadUpdate();
+    } else {
+      await runInstallDownloadedUpdate();
+    }
+  });
+
+  document.querySelector("#settings-check-updates-btn")?.addEventListener("click", async () => {
+    await runCheckForUpdates(false);
+  });
+
+  document.querySelector("#settings-download-update-btn")?.addEventListener("click", async () => {
+    await runDownloadUpdate();
+  });
+
+  document.querySelector("#settings-install-update-btn")?.addEventListener("click", async () => {
     await runInstallDownloadedUpdate();
   });
 
