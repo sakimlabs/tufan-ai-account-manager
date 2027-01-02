@@ -2201,14 +2201,29 @@ pub fn linux_place_webview(webview: &tauri::Webview, x: i32, y: i32, width: u32,
         return;
       }
       let scale = widget.scale_factor().max(1);
-      widget.set_halign(gtk::Align::Start);
-      widget.set_valign(gtk::Align::Start);
-      widget.set_margin_start(x / scale);
-      widget.set_margin_top(y / scale);
-      widget.set_size_request(
+      let (mx, my) = (x / scale, y / scale);
+      let (rw, rh) = (
         (width as i32 / scale).max(1),
         (height as i32 / scale).max(1),
       );
+      // Layout passes run on every focus/resize/sync; re-placing an
+      // unchanged rect forced a full GTK relayout each time. Only
+      // touch the widget when something actually changed (a GTK
+      // relayout does not reset margins/size-request, so the
+      // placement still sticks).
+      if widget.halign() == gtk::Align::Start
+        && widget.valign() == gtk::Align::Start
+        && widget.margin_start() == mx
+        && widget.margin_top() == my
+        && widget.size_request() == (rw, rh)
+      {
+        return;
+      }
+      widget.set_halign(gtk::Align::Start);
+      widget.set_valign(gtk::Align::Start);
+      widget.set_margin_start(mx);
+      widget.set_margin_top(my);
+      widget.set_size_request(rw, rh);
       overlay.queue_resize();
     });
   }

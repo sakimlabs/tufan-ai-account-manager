@@ -19766,3 +19766,46 @@ img,svg,video{max-width:100%}
 :root[data-theme="light"] .dash-version{color:#475569}
 :root[data-theme="light"] .about-version{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
 @container (max-width:600px){.dash-status-col{margin-left:0;align-items:flex-start}}
+
+/* ===== v1.2.9: account-list overlap fix + bulk ops + backup reminder ===== */
+/* Seam toggle sits in the gap between rail and list, not over the search box */
+.wx-seam-toggle-slot{margin:0 -7px}
+.wx-desktop .wx-search-bar{gap:6px;padding-left:8px;padding-right:8px;flex-wrap:nowrap}
+.wx-search-box{min-width:0}
+.wx-search-input{text-overflow:ellipsis}
+.wx-desktop .wx-plus-btn{width:28px;height:28px;flex:0 0 28px}
+/* Account rows: badges/buttons never push text out of the column */
+.wx-chat-row,.wx-contact-row{min-width:0;box-sizing:border-box}
+.wx-chat-body,.wx-contact-meta{min-width:0;overflow:hidden}
+.wx-chat-top,.wx-contact-name-row{min-width:0;overflow:hidden}
+.wx-chat-name,.wx-contact-name{flex:1 1 auto;min-width:0}
+.wx-chat-top .paused-badge,.wx-contact-name-row .paused-badge{flex:none}
+.ip-risk-badge{flex:none;white-space:nowrap}
+.wx-chat-sub{min-width:0}
+.wx-chat-preview{flex:1 1 auto;min-width:0}
+.wx-chat-sub-ops{flex:none;gap:4px}
+.wx-chat-sub-ops .wx-pause-btn{padding:2px 7px;font-size:10.5px}
+.wx-chat-sub-ops .wx-chat-edit-btn{padding:0 6px}
+.wx-quota-strip{min-width:0;overflow:hidden}
+.wx-quota-text{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
+/* Narrow list: drop the least important pieces instead of overlapping */
+.wx-middle-col.is-narrow .ip-risk-badge{display:none}
+.wx-middle-col.is-narrow .wx-chat-sub-ops .wx-chat-edit-btn span{display:none}
+.wx-middle-col.is-narrow .wx-chat-avatar,.wx-middle-col.is-narrow .wx-contact-avatar{flex:none}
+@media (max-width:1100px){
+  .wx-chat-sub-ops .wx-pin-btn{display:none}
+}
+/* Low-memory preset chip selected state */
+.preset-chip.active{background:var(--primary-soft,rgba(37,99,235,.14));border-color:var(--primary,#2563eb);color:var(--primary,#2563eb);font-weight:700}
+/* Provider dashboard bulk Pause/Resume */
+.pdash-bulk-ops{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;margin-left:auto}
+@media (max-width:640px){.pdash-bulk-ops{margin-left:0;flex:1 1 100%}.pdash-bulk-ops .btn{flex:1 1 auto}}
+/* Auto-backup reminder banner */
+.backup-reminder{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:14px;border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.12);color:var(--wx-text,#f5f7fa)}
+.backup-reminder-text{flex:1 1 240px;min-width:0;font-size:13px;line-height:1.45}
+.backup-reminder-ops{display:inline-flex;gap:8px;flex-wrap:wrap}
+:root[data-theme="light"] .backup-reminder{background:#fffbeb;border-color:#f59e0b;color:#78350f}
+
+/* v1.3.0 session expiry warning */
+.session-expiry-warn{color:#f59e0b;font-weight:600}
+:root[data-theme="light"] .session-expiry-warn{color:#b45309}

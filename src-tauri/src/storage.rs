@@ -224,12 +224,20 @@ fn default_reply_sound_preset() -> String {
 
 pub const MIN_UI_ZOOM_PERCENT: u16 = 70;
 pub const MAX_UI_ZOOM_PERCENT: u16 = 150;
-pub const MIN_WARM_DESKTOP_VIEWS: u8 = 2;
+pub const MIN_WARM_DESKTOP_VIEWS: u8 = 1;
 pub const MAX_WARM_DESKTOP_VIEWS_LIMIT: u8 = 24;
 #[cfg(windows)]
 pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 4;
-#[cfg(not(windows))]
+// Linux/WebKitGTK account pages are heavyweight web processes
+// (hundreds of MB each); on an 8 GB-class Ubuntu desktop already
+// swapping, even 4 warm pages (active + 3 background) is too much.
+#[cfg(target_os = "linux")]
+pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 3;
+#[cfg(not(any(windows, target_os = "linux")))]
 pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 10;
+#[cfg(target_os = "linux")]
+pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 15;
+#[cfg(not(target_os = "linux"))]
 pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 30;
 pub const MAX_IDLE_RECLAIM_MINS: u16 = 180;
 
@@ -4589,7 +4597,10 @@ mod tests {
     });
     let (def_store, _) = migrate_from_value(empty_val).expect("migrate defaults");
     assert_eq!(def_store.settings.max_warm_desktop_views, super::DEFAULT_WARM_DESKTOP_VIEWS);
-    assert_eq!(def_store.settings.idle_reclaim_mins, 30);
+    assert_eq!(
+      def_store.settings.idle_reclaim_mins,
+      super::DEFAULT_IDLE_RECLAIM_MINS
+    );
 
     let low_val = json!({
       "version": STORE_VERSION,
@@ -4600,7 +4611,7 @@ mod tests {
       }
     });
     let (low_store, _) = migrate_from_value(low_val).expect("migrate low");
-    assert_eq!(low_store.settings.max_warm_desktop_views, 2);
+    assert_eq!(low_store.settings.max_warm_desktop_views, 1);
     assert_eq!(low_store.settings.idle_reclaim_mins, 0);
 
     let high_val = json!({

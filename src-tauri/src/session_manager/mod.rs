@@ -3856,7 +3856,45 @@ impl SessionManager {
 
   #[cfg_attr(not(desktop), allow(dead_code))]
   fn effective_max_warm_views(settings: &AppSettings) -> usize {
-    normalize_max_warm_desktop_views(settings.max_warm_desktop_views) as usize
+    let configured = normalize_max_warm_desktop_views(settings.max_warm_desktop_views) as usize;
+    // Linux/WebKitGTK: every warm account is a full web process with
+    // its own timers/observers (hundreds of MB each). The old
+    // non-Windows default of 10 (persisted in existing installs)
+    // makes Ubuntu hang/lag, and on an 8 GB-class desktop that is
+    // already swapping even 4 (active + 3 background) is too much,
+    // so cap the effective pool at 3 (active + 2 background)
+    // regardless of the stored value.
+    #[cfg(target_os = "linux")]
+    {
+      configured.min(3)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+      configured
+    }
+  }
+
+  #[cfg_attr(not(desktop), allow(dead_code))]
+  fn effective_idle_reclaim_mins(settings: &AppSettings) -> u16 {
+    let configured = normalize_idle_reclaim_mins(settings.idle_reclaim_mins);
+    // Linux: release idle background pages sooner (stored default
+    // is 30 in existing installs) to give RAM back under memory
+    // pressure. 0 still means "never reclaim", and the reclaim
+    // pass itself protects the active/in-flight/auth-needed pages
+    // and keeps the most recent ones, so this only closes the
+    // oldest idle page earlier; it reloads on next click.
+    #[cfg(target_os = "linux")]
+    {
+      if configured == 0 {
+        0
+      } else {
+        configured.min(15)
+      }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+      configured
+    }
   }
 
   #[cfg(desktop)]
@@ -3980,7 +4018,7 @@ impl SessionManager {
     let snap_opt = {
       let mut locked = self.inner.lock().await;
       let needs_auth_members = Self::group_needs_auth_members(&locked);
-      let idle_reclaim_mins = locked.store.settings.idle_reclaim_mins;
+      let idle_reclaim_mins = Self::effective_idle_reclaim_mins(&locked.store.settings);
       let max_warm = Self::effective_max_warm_views(&locked.store.settings);
       let isolate_same_proxy = locked.store.settings.isolate_same_proxy_keep_alive;
       let mut closed_any = false;

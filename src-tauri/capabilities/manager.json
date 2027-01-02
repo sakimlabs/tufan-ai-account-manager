@@ -152,6 +152,8 @@
     "allow-pick-backup-save-path",
     "allow-pick-backup-file",
     "allow-import-sync-bundle",
+    "allow-verify-sync-bundle",
+    "allow-export-diagnostics",
     "allow-start-lan-sync-share",
     "allow-start-relay-sync-share",
     "allow-stop-lan-sync-share",

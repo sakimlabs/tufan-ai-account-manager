@@ -885,6 +885,8 @@ type ModalMode =
       fileImportFileName?: string;
       fileImportPassDraft: string;
       fileImportBusy?: boolean;
+      fileVerifyBusy?: boolean;
+      fileVerifyResult?: import("./types").VerifySyncBundleResponse | null;
       importSummary?: SyncImportSummary | null;
       copyHint?: string;
       error?: string;
@@ -2746,7 +2748,7 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
         issueText: t("额度耗尽{0}", presence.resetText ? ` (${presence.resetText})` : ""),
         replacement: findBestAvailableAccount(state, acc.providerId, acc.uuid),
       });
-    } else if (cookieInfo && (cookieInfo.tone === "expired" || cookieInfo.tone === "critical")) {
+    } else if (cookieInfo && (cookieInfo.tone === "expired" || cookieInfo.tone === "critical" || cookieInfo.tone === "warn")) {
       items.push({
         acc,
         providerName: localizeProviderShortName(prov),
@@ -7339,12 +7341,12 @@ function renderDesktopMiddleColumn(state: ManagerSnapshot, provider: ProviderInf
     extTab && extCtx
       ? t(extTab.searchPlaceholder(extCtx))
       : desktopTab === "chats"
-        ? t("搜索会话、AI 或群聊...")
+        ? "Search accounts…"
         : desktopTab === "contacts"
-          ? t("搜索平台、账号、分组...")
+          ? "Search accounts, groups…"
           : desktopTab === "notes"
             ? t("搜索笔记标题、正文或标签...")
-            : t("搜索会话、AI 或群聊...");
+            : "Search accounts…";
 
   let plusTitle = t("快速新建");
   let desktopGroupBtnScope = "all";
@@ -7703,6 +7705,49 @@ function renderDesktopLeftStageSplitBtn(): string {
 }
 
 
+// Parse a reset date out of the quota subtext ("Resets 1/5", ISO date,
+// "2027-01-05", Chinese reset text) and show a live countdown.
+function quotaResetCountdown(acc: AccountRecord): string {
+  const raw = [acc.quotaDetail?.planSubtext, acc.quotaDetail?.extraSubtext]
+    .filter(Boolean)
+    .join(" ");
+  if (!raw) return "";
+  const now = new Date();
+  let target: Date | null = null;
+  const iso = raw.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const md = raw.match(/(?:Resets?|重置|将在)\D{0,6}(\d{1,2})\/(\d{1,2})/i);
+  if (iso) {
+    target = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  } else if (md) {
+    target = new Date(now.getFullYear(), Number(md[1]) - 1, Number(md[2]));
+    if (target.getTime() < now.getTime() - 86400000) {
+      target = new Date(now.getFullYear() + 1, Number(md[1]) - 1, Number(md[2]));
+    }
+  }
+  if (!target || Number.isNaN(target.getTime())) return "";
+  const diffMs = target.getTime() - now.getTime();
+  if (diffMs <= 0) return "Reset due";
+  const days = Math.floor(diffMs / 86400000);
+  const hours = Math.floor((diffMs % 86400000) / 3600000);
+  if (days >= 1) return `Resets in ${days}d${hours ? ` ${hours}h` : ""}`;
+  if (hours >= 1) return `Resets in ${hours}h`;
+  return "Resets in under 1h";
+}
+
+// Session expiry warning text when the login cookie expires within 7 days.
+function sessionExpiryWarning(acc: AccountRecord): string {
+  if (acc.paused || acc.authState !== "authenticated") return "";
+  if (typeof acc.cookieExpiresAtMs !== "number") return "";
+  const diffMs = acc.cookieExpiresAtMs - Date.now();
+  if (diffMs > 7 * 86400000) return "";
+  if (diffMs <= 0) return "⚠ Session expired — sign in again";
+  const days = Math.floor(diffMs / 86400000);
+  const hours = Math.floor((diffMs % 86400000) / 3600000);
+  return days >= 1
+    ? `⚠ Session expires in ${days}d`
+    : `⚠ Session expires in ${Math.max(1, hours)}h`;
+}
+
 function renderPausedAccountInfo(state: ManagerSnapshot): string {
   const acc = pausedInfoKey
     ? state.accounts.find(
@@ -7748,7 +7793,7 @@ function renderPausedAccountInfo(state: ManagerSnapshot): string {
             ${cell("Free token left", left !== null ? `${left}%` : "—")}
             ${cell("Used", used !== null ? `${used}%` : "—")}
             ${ipRisk ? cell("IP", `${ipRisk.count} same IP`) : ""}
-            ${reset ? cell("Weekly limit reset", escapeHtml(reset)) : ""}
+            ${reset ? cell("Quota reset", escapeHtml(quotaResetCountdown(acc) || reset)) : ""}
           </div>
           <div class="pinfo-quota">
             <div class="pinfo-quota-head"><span>Quota</span><span>${used !== null ? `<span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : "—"}</span></div>
@@ -7799,7 +7844,8 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
       : typeof a.quotaDetail?.planUsedPercent === "number" ? Math.max(0, Math.min(100, 100 - Math.round(a.quotaDetail.planUsedPercent))) : null;
     const used = typeof a.quotaDetail?.planUsedPercent === "number" ? Math.max(0, Math.min(100, Math.round(a.quotaDetail.planUsedPercent)))
       : left !== null ? 100 - left : null;
-    const reset = a.quotaDetail?.planSubtext ? tBackend(a.quotaDetail.planSubtext) : "";
+    const reset = quotaResetCountdown(a) || (a.quotaDetail?.planSubtext ? tBackend(a.quotaDetail.planSubtext) : "");
+    const expiryWarn = sessionExpiryWarning(a);
     const av = resolveAccountAvatarUrl(a);
     const key = `${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}`;
     const openAttr = a.paused ? `data-paused-info="${key}"` : `data-dash-open="${key}"`;
@@ -7807,7 +7853,7 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
       <div class="pdash-card-top">
         <span class="pdash-avatar">${av ? `<img src="${escapeHtml(av)}" alt="" data-avatar-fallback="${escapeHtml(computeAvatarText(a))}" />` : escapeHtml(computeAvatarText(a))}</span>
         <span class="pdash-card-name"><b>${escapeHtml(localizeAccountAlias(a.alias))}</b>
-        <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}</span></span>
+        <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}${expiryWarn ? ` · <span class="session-expiry-warn">${escapeHtml(expiryWarn)}</span>` : ""}</span></span>
       </div>
       <div class="pdash-bar" style="${quotaBarTrackStyle(used)}"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="${quotaBarFillStyle(used)}"></div></div>
       <div class="pdash-acts">
@@ -7822,7 +7868,11 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
     <div class="pdash-hero">
       <span class="pdash-tile">${renderProviderLogo(prov, "pdash-logo")}</span>
       <span class="pdash-hero-text"><h1>${escapeHtml(name)} Dashboard</h1><span>Only ${escapeHtml(name)} accounts · scroll for all</span></span>
-      <button class="btn primary pdash-add" data-dashboard-add="${escapeHtml(prov.id)}" type="button">＋ Add account</button>
+      <span class="pdash-bulk-ops">
+        <button class="btn" data-bulk-pause-provider="${escapeHtml(prov.id)}" type="button" ${accs.length === paused ? "disabled" : ""}>⏸ Pause all</button>
+        <button class="btn" data-bulk-resume-provider="${escapeHtml(prov.id)}" type="button" ${paused === 0 ? "disabled" : ""}>▶ Resume all</button>
+        <button class="btn primary pdash-add" data-dashboard-add="${escapeHtml(prov.id)}" type="button">＋ Add account</button>
+      </span>
     </div>
     <div class="dash-stats">
       <div class="dash-stat"><span class="dash-stat-num">${accs.length}</span><span class="dash-stat-label">👥 Total accounts</span></div>
@@ -7832,6 +7882,33 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
     </div>
     <div class="pdash-list">${cards}</div>
   </div></main>`;
+}
+
+// Auto-backup reminder: shown when the last successful backup export is
+// 7+ days old (or never recorded) and accounts exist. Dismissing snoozes
+// it for another 7 days. Creating a backup records the time (see export).
+function backupReminderHtml(state: ManagerSnapshot): string {
+  if (state.accounts.length === 0) return "";
+  const WEEK = 7 * 24 * 60 * 60 * 1000;
+  let last = 0;
+  let dismissed = 0;
+  try {
+    last = Number(localStorage.getItem("maam.lastBackupAtMs") || 0);
+    dismissed = Number(localStorage.getItem("maam.backupReminderDismissedAtMs") || 0);
+  } catch {}
+  const now = Date.now();
+  if (last > 0 && now - last < WEEK) return "";
+  if (dismissed > 0 && now - dismissed < WEEK) return "";
+  const msg = last > 0
+    ? `Your last backup was ${Math.floor((now - last) / 86400000)} days ago. Create a fresh backup so your accounts stay safe.`
+    : "No backup recorded yet. Create an encrypted backup so your accounts can be restored after a reinstall.";
+  return `<div class="backup-reminder" role="status">
+    <span class="backup-reminder-text">💾 ${msg}</span>
+    <span class="backup-reminder-ops">
+      <button class="btn primary" data-dashboard-action="backup" type="button">Create backup</button>
+      <button class="btn" id="backup-reminder-dismiss" type="button">Remind me later</button>
+    </span>
+  </div>`;
 }
 
 function renderDashboard(state: ManagerSnapshot): string {
@@ -7857,11 +7934,16 @@ function renderDashboard(state: ManagerSnapshot): string {
     return p ? localizeProviderShortName(p) : pid;
   };
   const issues = state.accounts.filter((a) => !a.paused && a.authState === "logged_out");
-  const attn = issues.length
+  const expiring = state.accounts.filter((a) => sessionExpiryWarning(a));
+  const attn = issues.length || expiring.length
     ? `<div class="dash-attn"><h4>⚠ Needs attention — click to fix</h4>${issues
         .map((a) => `<button class="dash-issue" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button">
             <span><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))} · Need sign in</span>
             <span class="dash-go">Sign in →</span></button>`)
+        .join("")}${expiring
+        .map((a) => `<button class="dash-issue" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button">
+            <span><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))} · ${escapeHtml(sessionExpiryWarning(a))}</span>
+            <span class="dash-go">Open →</span></button>`)
         .join("")}</div>`
     : "";
   const cards = providers
@@ -7919,6 +8001,7 @@ function renderDashboard(state: ManagerSnapshot): string {
           <div class="dash-stat"><span class="dash-stat-num">${pausedCount}</span><span class="dash-stat-label">⏸ Paused accounts</span></div>
           <div class="dash-stat warn"><span class="dash-stat-num">${loggedOut}</span><span class="dash-stat-label">⚠ Need sign in</span></div>
         </div>
+        ${backupReminderHtml(state)}
         ${attn}
         <div class="dash-actions">
           <button class="btn primary" data-dashboard-action="add" type="button">＋ Add account</button>
@@ -10506,7 +10589,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         modal.cloudConfigImportBusy ||
         modal.resetE2eeBusy ||
         modal.fileExportBusy ||
-        modal.fileImportBusy
+        modal.fileImportBusy ||
+        modal.fileVerifyBusy
     );
     const exportRes = modal.fileExportResult;
     const summary = modal.importSummary;
@@ -10606,7 +10690,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="sync-inline-row">
               <input id="sync-file-import-pass" class="modal-input" type="password" maxlength="128" placeholder="${tHtml("输入备份时的解密口令")}" value="${escapeHtml(modal.fileImportPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
               <button id="sync-file-import-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.fileImportBusy ? "Restoring..." : "Restore backup"}</button>
+              <button id="sync-file-verify-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.fileVerifyBusy ? "Verifying..." : "Verify backup"}</button>
             </div>
+            <div class="modal-hint">Verify checks the file and passphrase and shows what is inside, without restoring or changing anything.</div>
+            ${modal.fileVerifyResult ? `<div class="sync-summary-box">✅ Backup is valid: ${modal.fileVerifyResult.accountCount} account(s), ${modal.fileVerifyResult.cookieAccountCount} with login session (${modal.fileVerifyResult.cookieCount} session cookies), created ${escapeHtml(formatLocalDateTime(modal.fileVerifyResult.exportedAtMs))} on ${escapeHtml(modal.fileVerifyResult.sourcePlatform)}.</div>` : ""}
           </div>
         `;
     return `
@@ -10657,7 +10744,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       { label: t("30 分钟"), val: 30 },
       { label: t("仅手动"), val: 0 },
     ];
+    const maxWarmCurrent = modal.maxWarmDesktopViews;
     const maxWarmPresets = [
+      { label: "Low memory · 1", val: 1 },
+      { label: "Low memory · 2", val: 2 },
+      { label: "Low memory · 3", val: 3 },
       { label: t("4 省内存"), val: 4 },
       { label: t("10 均衡"), val: 10 },
       { label: t("16 高保活"), val: 16 },
@@ -10698,6 +10789,17 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <span class="sync-ops-row">
             <button id="settings-create-backup-btn" class="btn primary" type="button">Create backup</button>
             <button id="settings-restore-backup-btn" class="btn" type="button">Restore backup</button>
+          </span>
+        </div>
+      </div>
+      <div class="appearance-section">
+        <div class="appearance-row-head">
+          <div>
+            <div class="appearance-title">Diagnostics</div>
+            <div class="appearance-sub">Export a diagnostics file (app version, platform and recent log, secrets redacted) to attach to a bug report.</div>
+          </div>
+          <span class="sync-ops-row">
+            <button id="settings-export-diagnostics-btn" class="btn" type="button">Export diagnostics</button>
           </span>
         </div>
       </div>
@@ -10854,12 +10956,12 @@ ${!isMobile ? `
         <div class="setting-field-head">
           <label class="modal-desc" for="modal-max-warm-input">${tHtml("后台保活窗口上限")}</label>
         </div>
-        <input id="modal-max-warm-input" class="modal-input" type="number" min="2" max="24" step="1" value="${escapeHtml(String(modal.maxWarmDesktopViews))}" ${saving ? "disabled" : ""} />
+        <input id="modal-max-warm-input" class="modal-input" type="number" min="1" max="24" step="1" value="${escapeHtml(String(modal.maxWarmDesktopViews))}" ${saving ? "disabled" : ""} />
         <div class="preset-chips">
           ${maxWarmPresets
             .map(
               (p) =>
-                `<button class="preset-chip" data-max-warm-preset="${p.val}" type="button" ${saving ? "disabled" : ""}>${escapeHtml(p.label)}</button>`
+                `<button class="preset-chip ${maxWarmCurrent === p.val ? "active" : ""}" data-max-warm-preset="${p.val}" type="button" ${saving ? "disabled" : ""}>${escapeHtml(p.label)}</button>`
             )
             .join("")}
         </div>
@@ -18820,11 +18922,46 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void batchSetPaused(false);
   });
 
+  // Bulk Pause/Resume for every account of one provider (provider dashboard).
+  const bulkProviderSetPaused = async (providerId: string, paused: boolean) => {
+    const accountKeys = state.accounts
+      .filter((a) => a.providerId === providerId && Boolean(a.paused) !== paused)
+      .map((a) => ({ providerId: a.providerId, uuid: a.uuid }));
+    if (accountKeys.length === 0) return;
+    const activeWasPaused =
+      paused &&
+      state.activeAccount?.providerId === providerId &&
+      accountKeys.some((k) => k.uuid === state.activeAccount?.uuid);
+    const ok = await callCommand("batch_set_account_paused", { accountKeys, paused });
+    if (!ok) return;
+    if (activeWasPaused) syncDesktopOverlayActive();
+    rerenderPreservingScroll();
+  };
+  document.querySelectorAll<HTMLElement>("[data-bulk-pause-provider]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      void bulkProviderSetPaused(btn.dataset.bulkPauseProvider ?? "", true);
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-bulk-resume-provider]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      void bulkProviderSetPaused(btn.dataset.bulkResumeProvider ?? "", false);
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-dashboard-add]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const pid = btn.dataset.dashboardAdd as ProviderId | undefined;
       if (pid) void openAddModalForProvider(pid);
     });
+  });
+
+  document.querySelector("#backup-reminder-dismiss")?.addEventListener("click", () => {
+    try {
+      localStorage.setItem("maam.backupReminderDismissedAtMs", String(Date.now()));
+    } catch {}
+    rerenderPreservingScroll();
   });
 
   document.querySelectorAll<HTMLElement>("[data-dashboard-action]").forEach((btn) => {
@@ -21634,13 +21771,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       isolateSameProxyKeepAlive: Boolean(state.settings.isolateSameProxyKeepAlive),
       sharedIpWarningEnabled: state.settings.sharedIpWarningEnabled ?? true,
       maxWarmDesktopViews: Math.max(
-        2,
+        1,
         Math.min(
           24,
-          state.settings.maxWarmDesktopViews ?? (state.platform === "windows" ? 4 : 10)
+          state.settings.maxWarmDesktopViews ??
+            (state.platform === "windows" ? 4 : state.platform === "linux" ? 3 : 10)
         )
       ),
-      idleReclaimMins: Math.max(0, Math.min(180, state.settings.idleReclaimMins ?? 30)),
+      idleReclaimMins: Math.max(
+        0,
+        Math.min(180, state.settings.idleReclaimMins ?? (state.platform === "linux" ? 15 : 30))
+      ),
       silentSyncIntervalMins: state.settings.silentSyncIntervalMins ?? 15,
       enableProtocolTransport: state.settings.enableProtocolTransport ?? true,
       museVideoAutoSwitchEnabled: Boolean(state.settings.museVideoAutoSwitchEnabled),
@@ -23182,6 +23323,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal === cur) {
         cur.fileExportResult = res;
       }
+      try {
+        localStorage.setItem("maam.lastBackupAtMs", String(Date.now()));
+        localStorage.removeItem("maam.backupReminderDismissedAtMs");
+      } catch {}
     } catch (err) {
       if (modal === cur) cur.error = String(err);
     } finally {
@@ -23223,6 +23368,60 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       cur.copyHint = t("复制失败，请点击保存 .maam 文件");
     }
     render();
+  });
+
+  document.querySelector("#sync-file-verify-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.fileVerifyBusy) return;
+    if (!cur.fileImportJsonDraft.trim()) {
+      cur.error = "Choose a backup file first.";
+      render();
+      return;
+    }
+    if (cur.fileImportPassDraft.trim().length < 4) {
+      cur.error = "Enter the backup passphrase (at least 4 characters) used when creating this backup.";
+      render();
+      document.querySelector<HTMLInputElement>("#sync-file-import-pass")?.focus();
+      return;
+    }
+    cur.fileVerifyBusy = true;
+    cur.error = undefined;
+    cur.fileVerifyResult = null;
+    render();
+    try {
+      const res = await invoke<import("./types").VerifySyncBundleResponse>("verify_sync_bundle", {
+        bundleJson: cur.fileImportJsonDraft,
+        passphrase: cur.fileImportPassDraft,
+      });
+      if (modal === cur) cur.fileVerifyResult = res;
+    } catch (err) {
+      if (modal === cur) cur.error = String(err);
+    } finally {
+      if (modal === cur) {
+        cur.fileVerifyBusy = false;
+        render();
+      }
+    }
+  });
+
+  document.querySelector("#settings-export-diagnostics-btn")?.addEventListener("click", async () => {
+    try {
+      const text = await invoke<string>("export_diagnostics");
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tufan-ai-diagnostics-${Math.floor(Date.now() / 1000)}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      if (modal.kind === "settings") {
+        modal.error = String(err);
+        render();
+      }
+    }
   });
 
   document.querySelector("#sync-file-import-btn")?.addEventListener("click", async () => {
@@ -25514,7 +25713,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (modal.kind === "settings") {
       const parsed = Number.parseInt((ev.currentTarget as HTMLInputElement).value, 10);
       modal.maxWarmDesktopViews = Number.isFinite(parsed)
-        ? Math.min(24, Math.max(2, parsed))
+        ? Math.min(24, Math.max(1, parsed))
         : 10;
     }
   });
@@ -25524,10 +25723,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal.kind !== "settings" || modal.saving) return;
       const parsed = Number.parseInt(btn.dataset.maxWarmPreset ?? "10", 10);
       modal.maxWarmDesktopViews = Number.isFinite(parsed)
-        ? Math.min(24, Math.max(2, parsed))
+        ? Math.min(24, Math.max(1, parsed))
         : 10;
       const input = document.querySelector<HTMLInputElement>("#modal-max-warm-input");
       if (input) input.value = String(modal.maxWarmDesktopViews);
+      document.querySelectorAll<HTMLElement>("[data-max-warm-preset]").forEach((chip) => {
+        chip.classList.toggle("active", Number(chip.dataset.maxWarmPreset) === (modal.kind === "settings" ? modal.maxWarmDesktopViews : -1));
+      });
     });
   });
 

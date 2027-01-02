@@ -1,3 +1,12 @@
+- Quota reset countdown: provider dashboard and paused account panel now show "Resets in Xd Yh" when the reset date is known.
+- Backup verify: in Backup & Restore, verify a .maam file and passphrase and see how many accounts and login sessions it contains, without restoring anything.
+- Diagnostics export: Settings now exports a diagnostics file (version, platform, recent log with secrets redacted) for bug reports.
+- Session expiry warning: accounts whose login session expires within 7 days are flagged on the Home dashboard and provider dashboard.
+- Fixed overlapping account-list layout on Linux: the collapse button no longer covers the search box, and account rows (Paused/same-IP badges, Pause/Edit buttons, quota text) no longer crowd or clip in a narrow list.
+- Low-memory mode: Settings now offers warm-account limits of 1, 2 or 3 for weaker PCs, with the current choice highlighted.
+- Account search is clearer ("Search accounts…") and bulk Pause all / Resume all buttons were added to each provider dashboard.
+- Auto-backup reminder: the Home dashboard reminds you when no backup has been created for 7 days, with Create backup and Remind me later actions.
+- Reduced lag/hang on Linux (Ubuntu): at most 3 account pages are kept warm (the open account plus 2 in the background) instead of 10, idle background pages are released after 15 minutes instead of 30, and unchanged window layout no longer forces repeated relayouts. Switching to an account that is no longer warm reloads its page.
 - Fixed blank account page on Linux: clicking an account showed an empty stage that never loaded, even after refresh. The account page is now placed directly over the stage area, above the manager UI, while the sidebar and account list stay clickable.
 - Fixed Linux app not responding to clicks (only minimize/maximize/close worked) after installing v1.2.6: the account webview layer covered the whole window and intercepted every click. The manager UI and account pages now sit side by side in one surface, so the sidebar, account list and settings are clickable again.
 - Fixed blank account page on Windows (account webview could stay hidden behind the stage) and Linux account page covering the whole window/sidebar (native webview now positioned over the stage area only).
