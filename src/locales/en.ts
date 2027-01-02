@@ -1,4 +1,11 @@
 export const english = {
+  "账号备注 / 标签（可选）": "Account note / tag (optional)",
+  "例如：主力号、客户 A、到期提醒": "e.g. Main account, Client A, renewal reminder",
+  "同一平台内有多个账号使用相同邮箱": "Multiple accounts on this provider use the same email",
+  "邮箱重复": "Duplicate email",
+  "最近打开": "Recent accounts",
+  "账号列表已导出为 CSV": "Account list exported as CSV",
+  "额度不足 10%：{0}": "Quota below 10%: {0}",
   "编辑名称 / Cookie": "Edit name / Cookie",
   "搜索平台、账号、分组...": "Search providers, accounts, groups...",
   "界面语言": "Language",

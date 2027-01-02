@@ -326,6 +326,7 @@ type AccountDraft = {
   confirmClear?: boolean;
   forceClear?: boolean;
   lightweightChat?: boolean;
+  noteDraft?: string;
 };
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
@@ -3940,6 +3941,228 @@ const desktopCollapsedGroups = new Set<string>(loadStringSetStorage(DESKTOP_COLL
 const desktopPinnedIds = new Set<string>(loadStringSetStorage(DESKTOP_PINNED_IDS_KEY));
 let desktopChatSortMode: DesktopChatSortMode = loadDesktopChatSortMode();
 let desktopChatOrder: string[] = loadDesktopChatOrder();
+
+// ---- v1.3.1: account notes, duplicate-email warning, CSV export,
+// quota-low notification, recent accounts. Frontend-only; all state
+// lives in localStorage, no new backend commands. ----
+const ACCOUNT_NOTES_KEY = "maam.accountNotes.v1";
+const RECENT_ACCOUNTS_KEY = "maam.recentAccounts.v1";
+const QUOTA_LOW_NOTIFIED_KEY = "maam.quotaLowNotified.v1";
+
+function loadStringRecordStorage(key: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string" || typeof v === "number") out[k] = String(v);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveStringRecordStorage(key: string, rec: Record<string, string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(rec));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function accountLocalKey(providerId: string, uuid: string): string {
+  return `${providerId}:${uuid}`;
+}
+
+let accountNotesCache: Record<string, string> | null = null;
+function getAccountNote(acc: AccountRecord): string {
+  if (!accountNotesCache) accountNotesCache = loadStringRecordStorage(ACCOUNT_NOTES_KEY);
+  return accountNotesCache[accountLocalKey(acc.providerId, acc.uuid)] ?? "";
+}
+
+function setAccountNote(providerId: string, uuid: string, note: string): void {
+  const rec = loadStringRecordStorage(ACCOUNT_NOTES_KEY);
+  const key = accountLocalKey(providerId, uuid);
+  const trimmed = note.trim().slice(0, 120);
+  if (trimmed) rec[key] = trimmed;
+  else delete rec[key];
+  accountNotesCache = rec;
+  saveStringRecordStorage(ACCOUNT_NOTES_KEY, rec);
+}
+
+function accountNoteHtml(acc: AccountRecord): string {
+  const note = getAccountNote(acc);
+  if (!note) return "";
+  return `<span class="acc-note" title="${escapeHtml(note)}">\u{1F4DD} ${escapeHtml(note)}</span>`;
+}
+
+// Accounts sharing the same email within one provider (case-insensitive).
+let dupEmailCacheState: ManagerSnapshot | null = null;
+let dupEmailCacheSet = new Set<string>();
+function duplicateEmailAccountKeys(state: ManagerSnapshot): Set<string> {
+  if (dupEmailCacheState === state) return dupEmailCacheSet;
+  const byEmail = new Map<string, string[]>();
+  for (const acc of state.accounts) {
+    const email = resolveAccountEmail(acc).trim().toLowerCase();
+    if (!email) continue;
+    const k = `${acc.providerId}|${email}`;
+    const list = byEmail.get(k) ?? [];
+    list.push(accountLocalKey(acc.providerId, acc.uuid));
+    byEmail.set(k, list);
+  }
+  const dup = new Set<string>();
+  for (const list of byEmail.values()) {
+    if (list.length > 1) list.forEach((k) => dup.add(k));
+  }
+  dupEmailCacheState = state;
+  dupEmailCacheSet = dup;
+  return dup;
+}
+
+function duplicateEmailBadgeHtml(state: ManagerSnapshot, acc: AccountRecord): string {
+  if (!duplicateEmailAccountKeys(state).has(accountLocalKey(acc.providerId, acc.uuid))) return "";
+  return `<span class="dup-email-badge" title="${escapeHtml(t("同一平台内有多个账号使用相同邮箱"))}">\u26A0 ${escapeHtml(t("邮箱重复"))}</span>`;
+}
+
+function recordRecentAccount(providerId: string, uuid: string): void {
+  const rec = loadStringRecordStorage(RECENT_ACCOUNTS_KEY);
+  rec[accountLocalKey(providerId, uuid)] = String(Date.now());
+  // Keep the record small: only the 30 most recent entries.
+  const entries = Object.entries(rec).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 30);
+  saveStringRecordStorage(RECENT_ACCOUNTS_KEY, Object.fromEntries(entries));
+}
+
+function recentAccounts(state: ManagerSnapshot, limit = 5): Array<{ acc: AccountRecord; atMs: number }> {
+  const rec = loadStringRecordStorage(RECENT_ACCOUNTS_KEY);
+  return state.accounts
+    .map((acc) => ({ acc, atMs: Number(rec[accountLocalKey(acc.providerId, acc.uuid)] || 0) }))
+    .filter((x) => x.atMs > 0)
+    .sort((a, b) => b.atMs - a.atMs)
+    .slice(0, limit);
+}
+
+function quotaLeftUsed(acc: AccountRecord): { left: number | null; used: number | null } {
+  const left =
+    typeof acc.quotaPercent === "number"
+      ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
+      : typeof acc.quotaDetail?.planUsedPercent === "number"
+        ? Math.max(0, Math.min(100, 100 - Math.round(acc.quotaDetail.planUsedPercent)))
+        : null;
+  const used =
+    typeof acc.quotaDetail?.planUsedPercent === "number"
+      ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
+      : left !== null
+        ? 100 - left
+        : null;
+  return { left, used };
+}
+
+function csvEscapeCell(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+function exportAccountsCsv(state: ManagerSnapshot): void {
+  const providerName = (pid: string) => {
+    const prov = state.providers.find((x) => x.id === pid);
+    return prov ? localizeProviderShortName(prov) : pid;
+  };
+  const ordered: AccountRecord[] = [];
+  const seen = new Set<string>();
+  for (const prov of state.providers.filter((x) => x.enabled)) {
+    for (const acc of orderedAccountsForProvider(state, prov.id)) {
+      ordered.push(acc);
+      seen.add(accountLocalKey(acc.providerId, acc.uuid));
+    }
+  }
+  for (const acc of state.accounts) {
+    if (!seen.has(accountLocalKey(acc.providerId, acc.uuid))) ordered.push(acc);
+  }
+  const header = ["provider", "name", "email", "group", "status", "paused", "quota left %", "used %"];
+  const lines = [header.join(",")];
+  for (const acc of ordered) {
+    const { left, used } = quotaLeftUsed(acc);
+    const status = acc.paused
+      ? "Paused"
+      : acc.authState === "logged_out"
+        ? "Need sign in"
+        : acc.authState === "authenticated"
+          ? "Logged in"
+          : "Unknown";
+    lines.push(
+      [
+        providerName(acc.providerId),
+        localizeAccountAlias(acc.alias),
+        resolveAccountEmail(acc),
+        acc.groupName ?? "",
+        status,
+        acc.paused ? "yes" : "no",
+        left !== null ? String(left) : "",
+        used !== null ? String(used) : "",
+      ]
+        .map(csvEscapeCell)
+        .join(",")
+    );
+  }
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `tufan-accounts-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showInlineNotice(t("账号列表已导出为 CSV"));
+}
+
+// Quota-low warning for Muse / ChatGPT: notify once when remaining quota
+// drops to <=10%, re-arm after it recovers above 10% (or the reset period
+// changes). Dedupe state persists in localStorage so restarts don't spam.
+function checkQuotaLowNotifications(state: ManagerSnapshot): void {
+  const notified = loadStringRecordStorage(QUOTA_LOW_NOTIFIED_KEY);
+  let changed = false;
+  const newlyLow: string[] = [];
+  for (const acc of state.accounts) {
+    if (acc.providerId !== "muse" && acc.providerId !== "dot") continue;
+    const key = accountLocalKey(acc.providerId, acc.uuid);
+    const { left } = quotaLeftUsed(acc);
+    if (left === null) continue;
+    if (left > 10) {
+      if (key in notified) {
+        delete notified[key];
+        changed = true;
+      }
+      continue;
+    }
+    if (acc.paused || acc.authState !== "authenticated") continue;
+    const signature = (acc.quotaDetail?.planSubtext ?? "").trim() || "low";
+    if (notified[key] === signature) continue;
+    notified[key] = signature;
+    changed = true;
+    const prov = state.providers.find((x) => x.id === acc.providerId);
+    newlyLow.push(
+      `${prov ? localizeProviderShortName(prov) : acc.providerId} \u00B7 ${localizeAccountAlias(acc.alias)} (${left}% left)`
+    );
+  }
+  if (changed) saveStringRecordStorage(QUOTA_LOW_NOTIFIED_KEY, notified);
+  if (newlyLow.length === 0) return;
+  const message = t("额度不足 10%：{0}", newlyLow.join(", "));
+  // Defer so the incoming snapshot render does not overwrite the notice.
+  window.setTimeout(() => {
+    showInlineNotice(message);
+    try {
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification("Tufan AI Account Manager", { body: message });
+      }
+    } catch {
+      // system notification is best-effort only
+    }
+  }, 60);
+}
+
 let draggingChatEntryId: string | null = null;
 let draggingChatEntryPinned = false;
 let desktopRailAiPage = 0;
@@ -6758,6 +6981,8 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
       !(acc.groupName ?? "").toLowerCase().includes(q) &&
       !prov.name.toLowerCase().includes(q) &&
       !prov.shortName.toLowerCase().includes(q) &&
+      !getAccountNote(acc).toLowerCase().includes(q) &&
+      !resolveAccountEmail(acc).toLowerCase().includes(q) &&
       !(acc.proxyUrl ?? "").toLowerCase().includes(q)
     ) {
       continue;
@@ -6826,7 +7051,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
               <span class="wx-chat-name" title="${escapeHtml(localizeAccountAlias(acc.alias))}">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
-              ${renderPauseBadgeHtml(acc)}${proxyWarnBadgeHtml}${ipRiskBadgeHtml}
+              ${renderPauseBadgeHtml(acc)}${duplicateEmailBadgeHtml(state, acc)}${proxyWarnBadgeHtml}${ipRiskBadgeHtml}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
@@ -6837,7 +7062,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
                 <button class="wx-chat-del-btn ${presence.state === "offline" ? "always-show" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除该账号")}" type="button">${ICON_TRASH}</button>
               </span>
             </div>
-            ${renderSidebarQuotaStrip(acc, sidebarQuota)}
+            ${accountNoteHtml(acc)}${renderSidebarQuotaStrip(acc, sidebarQuota)}
           </div>
         </div>
       `,
@@ -7044,7 +7269,7 @@ function renderDesktopContactsTab(
                 <span class="wx-contact-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>${renderPauseBadgeHtml(acc)}
               </div>
               <div class="wx-contact-sub ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(subParts.join(" · ") || t("点击打开会话"))}</div>
-              ${renderSidebarQuotaStrip(acc, sidebarQuota)}
+              ${accountNoteHtml(acc)}${renderSidebarQuotaStrip(acc, sidebarQuota)}
             </div>
             <div class="wx-row-ops row-ops">
               ${allowReorder ? `
@@ -7853,7 +8078,7 @@ function renderProviderDashboard(state: ManagerSnapshot, providerId: string): st
       <div class="pdash-card-top">
         <span class="pdash-avatar">${av ? `<img src="${escapeHtml(av)}" alt="" data-avatar-fallback="${escapeHtml(computeAvatarText(a))}" />` : escapeHtml(computeAvatarText(a))}</span>
         <span class="pdash-card-name"><b>${escapeHtml(localizeAccountAlias(a.alias))}</b>
-        <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}${expiryWarn ? ` · <span class="session-expiry-warn">${escapeHtml(expiryWarn)}</span>` : ""}</span></span>
+        <span>${statusOf(a)}${used !== null ? ` · <span class="quota-used">Used ${used}%</span> · <span class="quota-left">${left}% left</span>` : " · Quota —"}${reset ? ` · ${escapeHtml(reset)}` : ""}${expiryWarn ? ` · <span class="session-expiry-warn">${escapeHtml(expiryWarn)}</span>` : ""}</span>${accountNoteHtml(a)}${duplicateEmailBadgeHtml(state, a)}</span>
       </div>
       <div class="pdash-bar" style="${quotaBarTrackStyle(used)}"><div class="pdash-bar-fill${used !== null && used >= 85 ? " warn" : ""}" style="${quotaBarFillStyle(used)}"></div></div>
       <div class="pdash-acts">
@@ -7959,13 +8184,13 @@ function renderDashboard(state: ManagerSnapshot): string {
               if (a.paused) {
                 return `<div class="dash-acc-row is-paused" data-paused-info="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" role="button" tabindex="0" title="View paused account">
               <span class="dash-acc-top"><span class="dash-acc-name">${escapeHtml(localizeAccountAlias(a.alias))}</span>
-              <span class="dash-acc-status">${st.text}</span></span>
+              <span class="dash-acc-status">${st.text}</span></span>${accountNoteHtml(a)}${duplicateEmailBadgeHtml(state, a)}
               ${renderPauseToggleBtn(a, "dash-resume-btn")}
             </div>`;
               }
               return `<button class="dash-acc-row" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button" title="Open ${escapeHtml(localizeAccountAlias(a.alias))}">
               <span class="dash-acc-top"><span class="dash-acc-name">${escapeHtml(localizeAccountAlias(a.alias))}</span>
-              <span class="dash-acc-status">${st.text} <span class="dash-chev">›</span></span></span>
+              <span class="dash-acc-status">${st.text} <span class="dash-chev">›</span></span></span>${accountNoteHtml(a)}${duplicateEmailBadgeHtml(state, a)}
             </button>`;
             })
             .join("")
@@ -7985,6 +8210,19 @@ function renderDashboard(state: ManagerSnapshot): string {
         </div>`;
     })
     .join("");
+  const recent = recentAccounts(state, 5);
+  const recentHtml = recent.length
+    ? `<div class="dash-recent"><h4>\u{1F552} ${escapeHtml(t("最近打开"))}</h4><div class="dash-recent-list">${recent
+        .map(({ acc: a, atMs }) => {
+          const st = statusOf(a);
+          const when = new Date(atMs).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+          const inner = `<span class="dash-acc-top"><span class="dash-acc-name"><b>${escapeHtml(providerName(a.providerId))}</b> · ${escapeHtml(localizeAccountAlias(a.alias))}</span><span class="dash-acc-status">${st.text} · ${escapeHtml(when)}</span></span>${accountNoteHtml(a)}${duplicateEmailBadgeHtml(state, a)}`;
+          return a.paused
+            ? `<div class="dash-acc-row is-paused" data-paused-info="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" role="button" tabindex="0" title="View paused account">${inner}</div>`
+            : `<button class="dash-acc-row" data-dash-open="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" type="button" title="Open ${escapeHtml(localizeAccountAlias(a.alias))}">${inner}</button>`;
+        })
+        .join("")}</div></div>`
+    : "";
   return `
     <main class="wx-stage">
       <div class="dash-wrap">
@@ -8003,9 +8241,11 @@ function renderDashboard(state: ManagerSnapshot): string {
         </div>
         ${backupReminderHtml(state)}
         ${attn}
+        ${recentHtml}
         <div class="dash-actions">
           <button class="btn primary" data-dashboard-action="add" type="button">＋ Add account</button>
           <button class="btn" data-dashboard-action="backup" type="button">Backup &amp; Restore</button>
+          <button class="btn" data-dashboard-action="export-csv" type="button">⬇ Export CSV</button>
           <button class="btn" data-dashboard-action="updates" type="button">Check for Updates</button>
           <button class="btn" data-dashboard-action="settings" type="button">⚙ Settings</button>
           <button class="btn" data-dashboard-action="about" type="button">ⓘ About</button>
@@ -11389,6 +11629,8 @@ ${!isMobile ? `
           <label class="modal-desc" for="modal-group-input">${isBatch ? tHtml("批量默认分组（可选）") : tHtml("账号分组（可选，留空为未分组）")}</label>
           <input id="modal-group-input" class="modal-input" maxlength="32" list="modal-group-datalist" placeholder="${tHtml("例如：主力号、工作、客户 A")}" value="${escapeHtml(modal.groupDraft ?? "")}" autocomplete="off" ${saving ? "disabled" : ""} />
           <datalist id="modal-group-datalist">${collectAllAccountGroupNames(state).map((g) => `<option value="${escapeHtml(g)}"></option>`).join("")}</datalist>
+          ${!creating ? `<label class="modal-desc" for="modal-note-input">${tHtml("账号备注 / 标签（可选）")}</label>
+          <input id="modal-note-input" class="modal-input" maxlength="120" placeholder="${tHtml("例如：主力号、客户 A、到期提醒")}" value="${escapeHtml(modal.noteDraft ?? "")}" autocomplete="off" ${saving ? "disabled" : ""} />` : ""}
           ${""}
           <label class="modal-desc" for="modal-timezone-input">${tHtml("自定义时区（留空跟随系统）")}</label>
           <input id="modal-timezone-input" class="modal-input" maxlength="64" placeholder="${tHtml("IANA 时区（例如 America/New_York、Asia/Tokyo）")}" value="${escapeHtml(modal.timezoneDraft)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
@@ -13356,6 +13598,8 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       !(acc.groupName ?? "").toLowerCase().includes(q) &&
       !prov.name.toLowerCase().includes(q) &&
       !prov.shortName.toLowerCase().includes(q) &&
+      !getAccountNote(acc).toLowerCase().includes(q) &&
+      !resolveAccountEmail(acc).toLowerCase().includes(q) &&
       !(acc.quotaText ?? "").toLowerCase().includes(q)
     ) {
       continue;
@@ -13425,7 +13669,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
               <span class="wx-chat-name" title="${escapeHtml(localizeAccountAlias(acc.alias))}">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
-              ${renderPauseBadgeHtml(acc)}
+              ${renderPauseBadgeHtml(acc)}${duplicateEmailBadgeHtml(state, acc)}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
@@ -13440,7 +13684,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
                 }
               </span>
             </div>
-            ${renderSidebarQuotaStrip(acc, sidebarQuota)}
+            ${accountNoteHtml(acc)}${renderSidebarQuotaStrip(acc, sidebarQuota)}
           </div>
           ${canDragMobChatRow(pinned) ? `<button class="mob-drag-handle" data-mob-chat-drag-id="${escapeHtml(id)}" data-mob-chat-pinned="${pinned ? "1" : "0"}" title="${tHtml("长按拖动排序")}" aria-label="${tHtml("长按拖动排序")}" type="button">${ICON_GRIP_SIX}</button>` : ""}
         </div>
@@ -18230,6 +18474,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   };
 
   const openAccountSession = async (targetPid: ProviderId, uuid: string) => {
+    recordRecentAccount(targetPid, uuid);
     // Paused accounts never resume on click — only the Resume button
     // (which clears paused in the backend first) may open them.
     const latest = snapshot?.accounts.find(
@@ -18972,6 +19217,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         render();
       } else if (action === "backup") {
         void openSyncModal("file");
+      } else if (action === "export-csv") {
+        exportAccountsCsv(state);
       } else if (action === "updates" || action === "settings") {
         void openSettingsModal("general");
       } else if (action === "about") {
@@ -24638,6 +24885,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           timezoneDraft: acc.timezone ?? "",
           groupDraft: acc.groupName ?? "",
           cookieDraft: "",
+          noteDraft: getAccountNote(acc),
           lightweightChat: Boolean(acc.lightweightChat),
         });
       }
@@ -27773,7 +28021,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document
     .querySelectorAll<HTMLInputElement>(
-      "#modal-alias-input, #modal-group-input, #modal-proxy-input, #modal-timezone-input, #modal-shortcut-input, #modal-group-name-input"
+      "#modal-alias-input, #modal-group-input, #modal-note-input, #modal-proxy-input, #modal-timezone-input, #modal-shortcut-input, #modal-group-name-input"
     )
     .forEach((input) => {
       input.addEventListener("input", () => {
@@ -27786,6 +28034,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             modal.timezoneDraft = input.value;
           } else if (input.id === "modal-group-input") {
             modal.groupDraft = input.value;
+          } else if (input.id === "modal-note-input") {
+            modal.noteDraft = input.value;
           } else {
             modal.draft = input.value;
           }
@@ -27983,6 +28233,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             uuid: currentModal.account.uuid,
             enabled: Boolean(currentModal.lightweightChat),
           });
+        }
+        if (saved && currentModal.kind === "rename") {
+          setAccountNote(
+            currentModal.account.providerId,
+            currentModal.account.uuid,
+            currentModal.noteDraft ?? ""
+          );
         }
         if (saved && currentModal.kind === "rename" && rawCookies) {
           saved = await callCommand("import_account_cookies", {
@@ -29908,6 +30165,7 @@ async function bootstrap(): Promise<void> {
     ),
     withBootTimeout(
       listen<ManagerSnapshot>("manager-state-changed", (event) => {
+    checkQuotaLowNotifications(event.payload);
     snapshotEventSeq += 1;
     const prevSnapshot = snapshot;
     const nextSnapshot = event.payload;
@@ -30450,11 +30708,23 @@ async function bootstrap(): Promise<void> {
       if (!isNaN(digit) && digit >= 1 && digit <= 9) {
         ev.preventDefault();
         if (!snapshot) return;
-        const providerAccounts = snapshot.accounts.filter(
-          (a) => a.providerId === snapshot!.selectedProviderId
+        const providerAccounts = orderedAccountsForProvider(
+          snapshot,
+          snapshot.selectedProviderId
         );
         const targetAcc = providerAccounts[digit - 1];
+        if (targetAcc?.paused) {
+          recordRecentAccount(targetAcc.providerId, targetAcc.uuid);
+          pausedInfoReturnDashboard = dashboardOpen;
+          pausedInfoKey = { providerId: targetAcc.providerId, uuid: targetAcc.uuid };
+          dashboardOpen = false;
+          providerDashboardId = null;
+          render();
+          syncDesktopOverlayActive();
+          return;
+        }
         if (targetAcc && !isSameKey(snapshot.activeAccount, targetAcc)) {
+          recordRecentAccount(targetAcc.providerId, targetAcc.uuid);
           const alreadyWarm = snapshot.warmAccounts.some(
             (k) =>
               k.providerId === targetAcc.providerId && k.uuid === targetAcc.uuid
@@ -30475,18 +30745,27 @@ async function bootstrap(): Promise<void> {
       ) {
         ev.preventDefault();
         if (!snapshot) return;
-        const providerAccounts = snapshot.accounts.filter(
-          (a) => a.providerId === snapshot!.selectedProviderId
+        const providerAccounts = orderedAccountsForProvider(
+          snapshot,
+          snapshot.selectedProviderId
         );
         if (providerAccounts.length <= 1) return;
         const curIdx = providerAccounts.findIndex((a) =>
           isSameKey(snapshot!.activeAccount, a)
         );
         const delta = ev.key === "ArrowUp" || ev.key === "[" ? -1 : 1;
-        const nextIdx =
-          (curIdx + delta + providerAccounts.length) % providerAccounts.length;
-        const targetAcc = providerAccounts[nextIdx];
+        let nextIdx = curIdx;
+        let targetAcc: AccountRecord | undefined;
+        for (let step = 0; step < providerAccounts.length; step += 1) {
+          nextIdx =
+            (nextIdx + delta + providerAccounts.length) % providerAccounts.length;
+          if (!providerAccounts[nextIdx].paused) {
+            targetAcc = providerAccounts[nextIdx];
+            break;
+          }
+        }
         if (targetAcc && !isSameKey(snapshot.activeAccount, targetAcc)) {
+          recordRecentAccount(targetAcc.providerId, targetAcc.uuid);
           const alreadyWarm = snapshot.warmAccounts.some(
             (k) =>
               k.providerId === targetAcc.providerId && k.uuid === targetAcc.uuid
@@ -30528,6 +30807,7 @@ async function bootstrap(): Promise<void> {
     renderFatalBootstrapError(error);
     return;
   }
+  checkQuotaLowNotifications(snapshot);
   document.documentElement.dataset.platform = snapshot.platform;
   syncAndroidDocumentZoom(clampUiZoomPercent(snapshot.settings.uiZoomPercent));
   applyTheme();

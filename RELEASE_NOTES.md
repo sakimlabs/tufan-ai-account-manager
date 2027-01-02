@@ -1,3 +1,12 @@
+## v1.3.1
+
+- Account notes/tags: add a short note to any account from Edit account; it shows in the account list and on dashboards, and account search matches notes too.
+- Duplicate email warning: accounts on the same provider that share the same email now show a "Duplicate email" badge in the account list and on dashboards.
+- Export account list to CSV from the Home dashboard (provider, name, email, group, status, paused, quota left %, used %).
+- Quota-low notification: Muse and ChatGPT accounts warn once when remaining quota drops to 10% or below, and re-arm after the quota recovers.
+- Recent accounts: the Home dashboard now lists the 5 most recently opened accounts for one-click reopening (paused accounts open their info panel).
+- Keyboard account switching (Ctrl/Cmd+1-9 and Ctrl+Arrow / [ ]) now follows the visible account order (pinned first, then your manual order) and never resumes a paused account.
+
 - Quota reset countdown: provider dashboard and paused account panel now show "Resets in Xd Yh" when the reset date is known.
 - Backup verify: in Backup & Restore, verify a .maam file and passphrase and see how many accounts and login sessions it contains, without restoring anything.
 - Diagnostics export: Settings now exports a diagnostics file (version, platform, recent log with secrets redacted) for bug reports.
